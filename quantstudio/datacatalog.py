@@ -18,7 +18,7 @@ import pandas as pd
 from . import datalake
 
 ROOT = Path(__file__).resolve().parents[1]
-CACHE_DIR = ROOT / "data" / "cache"
+CACHE_DIR = datalake.DATA_DIR / "cache"
 
 # ---------------- 常用品种/代码静态表（离线可用） ----------------
 FUTURES_FALLBACK = [

@@ -15,6 +15,8 @@ except ModuleNotFoundError:  # pragma: no cover
     raise SystemExit("需要 Python 3.11+（vn.py 4.x 推荐 3.13）。当前版本：" + sys.version)
 
 
+from .paths import data_root
+
 ROOT: Path = Path(__file__).resolve().parents[1]
 SETTINGS_FILE: Path = ROOT / "config" / "settings.toml"
 BACKTEST_CONFIG_DIR: Path = ROOT / "configs" / "backtests"
@@ -23,6 +25,16 @@ BACKTEST_CONFIG_DIR: Path = ROOT / "configs" / "backtests"
 def _resolve(path: str) -> Path:
     p = Path(path)
     return p if p.is_absolute() else (ROOT / p)
+
+
+def _resolve_data(path: str) -> Path:
+    """settings.toml 里默认 data/ 下的路径跟随 QS_DATA_DIR。"""
+    p = _resolve(path)
+    try:
+        rel = p.relative_to(ROOT / "data")
+    except ValueError:
+        return p
+    return data_root() / rel
 
 
 @dataclass
@@ -70,11 +82,11 @@ def load_settings() -> Settings:
     imp = data.get("import", {})
     perf = data.get("performance", {})
     s = Settings(
-        raw_data_dir=_resolve(p["raw_data_dir"]),
+        raw_data_dir=_resolve_data(p["raw_data_dir"]),
         data_version=str(p.get("data_version", "")),
-        cache_dir=_resolve(p["cache_dir"]),
-        tmp_dir=_resolve(p["tmp_dir"]),
-        results_dir=_resolve(p["results_dir"]),
+        cache_dir=_resolve_data(p["cache_dir"]),
+        tmp_dir=_resolve_data(p["tmp_dir"]),
+        results_dir=_resolve_data(p["results_dir"]),
         reference_dir=_resolve(p["reference_dir"]),
         vntrader_dir=_resolve(p["vntrader_dir"]),
         production_strategies_dir=_resolve(p["production_strategies_dir"]),

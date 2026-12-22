@@ -19,6 +19,7 @@
 - 补齐 8 个 Windows 启动脚本（数据导入向导、启动/停止工作台、更新数据、运行回测、首次运行向导、环境自检、信任证书），`scripts/release.ps1` 同步复制 `.cmd`、`certs/`、`research_desk/`。
 - 源码运行回测/优化/环境自检时自动生成 `.vntrader/vt_setting.json`（duckdb 数据湖配置），避免回退到用户主目录的旧 vnpy 配置；`.vntrader/` 加入 `.gitignore`。
 - 示例双均线策略改用 `set_target()` + `rebalance_portfolio()`，反手正确拆分为“平旧仓 + 开新仓”；新增 `configs/examples/sma_1m.toml` 1 分钟示例。
+- 新增统一数据工作流：`data_import.py ensure --config <toml> [--update]` 按回测配置检查/补齐数据；`run_backtest.py` 启动前强制校验数据覆盖（缺数据直接失败），`--ensure-data` 可自动补齐；回测 `run_meta.json` 记录 `data_manifest` 与 `data_fingerprint`；数据根目录支持 `QS_DATA_DIR` 覆盖。
 - `release.yml` 改为只校验 tag/VERSION，不再创建空 Release；发布由 `scripts/release.ps1` 单一路径完成。
 - pi 扩展 `findRoot` 不再依赖 `python/python.exe`，`pythonOf` 支持 `QS_PYTHON` 与系统 `python3`。
 - 文档与 schema 修正（14 列），测试从 3 个扩展到 17 个。

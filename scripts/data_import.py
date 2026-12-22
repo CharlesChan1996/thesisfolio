@@ -8,6 +8,7 @@
   python scripts/data_import.py import --market index  --symbols 000300,000905 --interval d
   python scripts/data_import.py import --market etf    --symbols 510300 --interval d
   python scripts/data_import.py update
+  python scripts/data_import.py ensure --config configs/examples/sma_1m.toml [--update]
   python scripts/data_import.py file --path my.csv --symbol MY --exchange CUSTOM --interval d
 """
 from __future__ import annotations
@@ -24,7 +25,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from quantstudio import datacatalog as cat  # noqa: E402
+from quantstudio import dataflow  # noqa: E402
 from quantstudio import datalake  # noqa: E402
+from quantstudio.config import load_backtest_config  # noqa: E402
 
 MARKET_LABELS = {"futures": "期货", "stock": "A股", "index": "指数", "etf": "ETF", "custom": "本地/自定义"}
 
@@ -94,11 +97,16 @@ def do_import(market: str, symbols: list[str], interval: str = "d", start: str |
     return results
 
 
-def do_update(log=print) -> list[dict]:
+def do_update(log=print, only: set[tuple[str, str, str]] | None = None) -> list[dict]:
     entries = datalake.load_overview()
     if not entries:
         log("数据湖为空，请先运行数据导入向导或 data_import.py import。")
         return []
+    if only is not None:
+        entries = [e for e in entries
+                   if (e.get("symbol"), e.get("exchange"), e.get("interval")) in only]
+        if not entries:
+            return []
     results = []
     for e in entries:
         market, sym, interval = e.get("market", ""), e["symbol"], e["interval"]
@@ -141,6 +149,86 @@ def do_update(log=print) -> list[dict]:
         except Exception as ex2:
             log(f"[失败] {sym}: {type(ex2).__name__}: {str(ex2)[:160]}")
             results.append(dict(symbol=sym, ok=False, error=str(ex2)))
+    return results
+
+
+def ensure_config(config_path: str, update: bool = False, log=print) -> list[dict]:
+    """按回测配置检查数据覆盖：缺则下载，已覆盖则跳过；update=True 时对已覆盖数据集增量更新。"""
+    cfg = load_backtest_config(config_path)
+    if cfg.data_source != "db":
+        msg = f"data.source={cfg.data_source} 不是数据湖，无法自动补齐；请自行准备 continuous 数据"
+        log(f"[失败] {cfg.name}: {msg}")
+        return [dict(config=cfg.name, ok=False, error=msg)]
+
+    entries = datalake.load_overview()
+    reqs = dataflow.config_requirements(cfg, entries)
+    results: list[dict] = []
+    pending_update: list[dict] = []
+
+    for req in reqs:
+        entries = datalake.load_overview()
+        status = dataflow.assess_requirement(req, entries)
+        if status["status"] == "unsupported":
+            reason = "; ".join(status["reasons"])
+            log(f"[不支持] {cfg.name} {req['vt_symbol']} {req['interval']}：{reason}")
+            results.append(dict(config=cfg.name, vt_symbol=req["vt_symbol"], action="check", ok=False, error=reason))
+            continue
+        if status["status"] == "ok":
+            e = status["existing"]
+            if update:
+                pending_update.append(req)
+                log(f"[检查] {req['vt_symbol']} {req['interval']} 已覆盖，稍后增量更新")
+            else:
+                log(f"[跳过] {req['vt_symbol']} {req['interval']} 已覆盖（{e.get('start', '')[:10]} ~ {e.get('end', '')[:16]}）")
+                results.append(dict(config=cfg.name, vt_symbol=req["vt_symbol"], action="skip", ok=True,
+                                    **{k: e.get(k) for k in ("symbol", "exchange", "interval", "market", "source", "adj", "count", "start", "end")}))
+            continue
+
+        existing = status.get("existing") or dataflow.find_entry(entries, req["symbol"], req["exchange"], req["interval"])
+        requested_start = req["start"].strftime("%Y-%m-%d") if req.get("start") else None
+        requested_end = req["end"].strftime("%Y-%m-%d") if req.get("end") else None
+        fetch_start = requested_start
+        if status["status"] == "partial" and existing:
+            if req.get("start") and not dataflow._start_covered(existing.get("start", ""), req["start"], req["interval"]):
+                fetch_start = requested_start
+            elif req.get("adjust"):
+                # 复权序列必须从最早历史全量重取，避免因子变化造成断层
+                fetch_start = pd.Timestamp(existing["start"]).strftime("%Y-%m-%d")
+            else:
+                # 不复权只补末端窗口，合并去重即可
+                fetch_start = (pd.Timestamp(existing["end"]) - pd.Timedelta(days=2)).strftime("%Y-%m-%d")
+
+        log(f"[补齐] {req['vt_symbol']} {req['interval']}（{status['status']}：{'; '.join(status['reasons'])}）")
+        res = do_import(req["market"], [req["symbol"]], interval=req["interval"],
+                        start=fetch_start, end=requested_end, adjust=req["adjust"], log=log)
+        got = res[0] if res else dict(ok=False, error="no result")
+        if not got.get("ok"):
+            results.append(dict(config=cfg.name, vt_symbol=req["vt_symbol"], action="fetch", ok=False,
+                                error=got.get("error", "fetch failed")))
+            continue
+        after = dataflow.assess_requirement(req, datalake.load_overview())
+        if after["status"] != "ok":
+            reason = "; ".join(after["reasons"])
+            log(f"[未覆盖] {req['vt_symbol']} {req['interval']} 下载后仍不足：{reason}")
+            results.append(dict(config=cfg.name, vt_symbol=req["vt_symbol"], action="fetch", ok=False,
+                                error=reason, **{k: got.get(k) for k in ("count", "start", "end")}))
+        else:
+            results.append(dict(config=cfg.name, vt_symbol=req["vt_symbol"], action="fetch", ok=True,
+                                **{k: got.get(k) for k in ("symbol", "exchange", "interval", "market", "source", "adj", "count", "start", "end")}))
+
+    if pending_update:
+        targets = {(r["symbol"], r["exchange"], r["interval"]) for r in pending_update}
+        upd = do_update(log=log, only=targets)
+        by_key = {(r.get("symbol"), r.get("exchange"), r.get("interval")): r for r in upd}
+        for req in pending_update:
+            key = (req["symbol"], req["exchange"], req["interval"])
+            got = by_key.get(key)
+            if got is None:
+                log(f"[跳过] {req['vt_symbol']} {req['interval']} 不需要更新")
+                results.append(dict(config=cfg.name, vt_symbol=req["vt_symbol"], action="update",
+                                    ok=False, error="update skipped (unsupported source)"))
+            else:
+                results.append(dict(config=cfg.name, vt_symbol=req["vt_symbol"], action="update", **got))
     return results
 
 
@@ -223,6 +311,10 @@ def main(argv=None):
 
     sub.add_parser("update", help="对数据湖已有数据集增量更新")
 
+    p_ensure = sub.add_parser("ensure", help="按回测配置检查并补齐数据（已覆盖则跳过）")
+    p_ensure.add_argument("--config", required=True, help="回测配置名或 toml 路径")
+    p_ensure.add_argument("--update", action="store_true", help="已覆盖的数据集也做增量更新")
+
     p_file = sub.add_parser("file", help="导入本地 CSV/Excel 为 Parquet")
     p_file.add_argument("--path", required=True)
     p_file.add_argument("--symbol", required=True)
@@ -252,6 +344,13 @@ def main(argv=None):
     if a.cmd == "update":
         do_update()
         return 0
+    if a.cmd == "ensure":
+        try:
+            res = ensure_config(a.config, update=a.update)
+        except Exception as e:
+            print(f"[失败] ensure: {type(e).__name__}: {e}")
+            return 1
+        return 0 if res and all(r.get("ok") for r in res) else 1
     if a.cmd == "file":
         import_file(a.path, a.symbol, a.exchange, a.interval)
         return 0

@@ -15,8 +15,10 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[1]
-BARS_DIR = ROOT / "data" / "bars"
+from .paths import ROOT, data_root
+
+DATA_DIR = data_root()
+BARS_DIR = DATA_DIR / "bars"
 OVERVIEW_FILE = BARS_DIR / "_overview.json"
 
 SCHEMA = ["symbol", "exchange", "interval", "datetime", "volume", "turnover", "open_interest",

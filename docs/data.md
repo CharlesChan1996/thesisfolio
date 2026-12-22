@@ -2,6 +2,8 @@
 
 ## 数据湖位置与结构
 
+数据根目录默认是项目/安装目录下的 `data/`，可用环境变量 `QS_DATA_DIR` 覆盖（例如 `%LOCALAPPDATA%\thesisfolio\data`）。数据湖、回测缓存/结果、自选列表都跟随这个根目录。
+
 ```
 data/bars/
 ├── _overview.json                  # 索引：[{symbol, exchange, interval, market, source, count, start, end, files}]
@@ -43,6 +45,21 @@ data/bars/
 > 复权日线更新采用“从起始日全量重取并替换”；若数据源回退为不复权，更新会被拒绝，不会覆盖已有复权数据。复权分钟线不支持增量更新，请用 `import --replace` 重新导入。
 >
 > OHLC 价格必须为正且 high/low 覆盖 open/close，非法行会在写入前被丢弃；全部非法则报错。
+
+## 统一数据工作流（ensure）
+
+回测配置的 `[data]` 就是数据需求声明（`vt_symbols / interval / start / end`）。用 `ensure` 检查覆盖范围，缺则下载、已覆盖则跳过：
+
+```bash
+python scripts/data_import.py ensure --config configs/examples/sma_1m.toml
+python scripts/data_import.py ensure --config configs/examples/sma_1m.toml --update  # 已覆盖的也增量更新
+python scripts/run_backtest.py configs/examples/sma_1m.toml --ensure-data          # 回测前自动补齐
+```
+
+- `ensure` 只下载配置需要的数据集；已有数据覆盖请求区间时不会重复下载。
+- `run_backtest.py` 启动前会自动检查数据覆盖，缺数据直接退出并给出补齐命令，不再静默跳过。
+- 回测结果的 `run_meta.json` 会记录 `data_manifest`（symbol/exchange/interval/source/adj/count/start/end）与 `data_fingerprint`，便于追溯当时用的是哪批数据。
+- 可选在配置 `[data]` 中加 `market = "index"` 或 `adjust = "qfq"` 覆盖自动推断。
 
 ## 导入本地 CSV / Excel
 

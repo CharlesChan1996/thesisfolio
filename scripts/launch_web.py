@@ -10,6 +10,10 @@ import webbrowser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from quantstudio.paths import data_root  # noqa: E402
+
 HOST = "127.0.0.1"
 BASE_PORT = 30141
 PORT_SPAN = 10
@@ -112,7 +116,7 @@ def main() -> int:
         return 1
 
     env = build_env()
-    log_dir = ROOT / "data" / "logs"
+    log_dir = data_root() / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     log_path = log_dir / "pi-web.log"
     logf = open(log_path, "ab")

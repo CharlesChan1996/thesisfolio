@@ -167,7 +167,7 @@ class Wizard:
 
     def _open_dir(self):
         import os
-        d = ROOT / "data"
+        d = datalake.DATA_DIR
         d.mkdir(parents=True, exist_ok=True)
         os.startfile(str(d))
 
@@ -216,7 +216,7 @@ class Wizard:
     def _refresh_status(self):
         rows = datalake.summary()
         total = sum(r["count"] for r in rows)
-        self.status.configure(text=f"数据湖：{len(rows)} 个数据集，共 {total:,} 行 → {ROOT / 'data' / 'bars'}")
+        self.status.configure(text=f"数据湖：{len(rows)} 个数据集，共 {total:,} 行 → {datalake.BARS_DIR}")
 
     # ---------- 操作 ----------
     def _selected_symbols(self) -> list[str]:

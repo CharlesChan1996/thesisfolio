@@ -8,6 +8,7 @@
 
   # 多个配置并行跑（每个配置一个进程，进程数按内存自动决定，也可 --jobs 指定）
   python scripts/run_backtest.py --all                           # configs/examples + backtests 顶层可运行配置
+  python scripts/run_backtest.py configs/examples/sma_1m.toml --ensure-data  # 缺数据自动补齐
 
 结果：results/<配置名>/<时间戳>/ 以及 results/summary.csv（每次一行，便于横向比较）
 """
@@ -25,9 +26,46 @@ from quantstudio.config import BACKTEST_CONFIG_DIR, ensure_vt_setting, load_back
 os.chdir(ROOT)
 ensure_vt_setting()
 
+from quantstudio import dataflow, datalake  # noqa: E402
 from quantstudio.backtest import run_backtest, run_batch  # noqa: E402
 
 EXAMPLES_DIR = ROOT / "configs" / "examples"
+
+
+def precheck_data(cfgs, ensure_data: bool = False) -> None:
+    """启动前检查配置所需数据覆盖；缺数据默认报错，ensure_data=True 时自动补齐。"""
+    failed = False
+    for cfg in cfgs:
+        if cfg.data_source != "db":
+            if ensure_data:
+                print(f"[失败] {cfg.name}: data.source={cfg.data_source} 无法通过 AKShare 自动补齐，请自行准备数据")
+                failed = True
+            continue
+        entries = datalake.load_overview()
+        reqs = dataflow.config_requirements(cfg, entries)
+        issues = [(req, dataflow.assess_requirement(req, entries)) for req in reqs]
+        issues = [(req, st) for req, st in issues if st["status"] != "ok"]
+        if not issues:
+            continue
+        if ensure_data:
+            from scripts.data_import import ensure_config
+            print(f"[补齐] 配置 {cfg.name} 数据未覆盖，开始检查/下载 ...")
+            results = ensure_config(cfg.source_file, update=False, log=print)
+            if any(not r.get("ok") for r in results):
+                failed = True
+                continue
+            entries = datalake.load_overview()
+            issues = [(req, st) for req in reqs
+                      for st in [dataflow.assess_requirement(req, entries)] if st["status"] != "ok"]
+        if issues:
+            print(f"[缺数据] 配置 {cfg.name}：")
+            for req, st in issues:
+                print(f"  - {req['vt_symbol']} {req['interval']}: {st['status']} — {'; '.join(st['reasons'])}")
+            print(f"  补齐命令: python scripts/data_import.py ensure --config {cfg.source_file}")
+            print(f"  或直接:   python scripts/run_backtest.py {cfg.source_file} --ensure-data")
+            failed = True
+    if failed:
+        raise SystemExit(2)
 
 
 def parse_set(items):
@@ -50,6 +88,7 @@ def main():
     ap.add_argument("--chart", action="store_true", help="显示资金曲线图（仅单个配置）")
     ap.add_argument("--jobs", type=int, default=0, help="并行进程数，0=自动")
     ap.add_argument("--no-save", action="store_true")
+    ap.add_argument("--ensure-data", action="store_true", help="按配置检查并自动补齐缺失数据")
     args = ap.parse_args()
 
     if args.all:
@@ -61,6 +100,7 @@ def main():
         ap.error("请给出配置名或 toml 路径，或用 --all")
     override = parse_set(args.set)
     cfgs = [load_backtest_config(n) for n in names]
+    precheck_data(cfgs, ensure_data=args.ensure_data)
 
     if len(cfgs) == 1:
         cfg = cfgs[0]

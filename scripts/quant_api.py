@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT))
 from quantstudio import datacatalog as cat  # noqa: E402
 from quantstudio import datalake  # noqa: E402
 
-WATCHLIST_FILE = ROOT / "data" / "watchlist.json"
+WATCHLIST_FILE = datalake.DATA_DIR / "watchlist.json"
 
 
 # ---------------- 自选股 ----------------

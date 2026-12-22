@@ -975,9 +975,17 @@ def save_result(cfg, engine, daily, stats, params, setting, tag="", write_summar
     if module_file:
         shutil.copy(module_file, out_dir / Path(module_file).name)
 
+    from . import dataflow, datalake
+    import hashlib
+    manifest = dataflow.dataset_manifest(cfg, datalake.load_overview()) if cfg.data_source == "db" else {}
+    fingerprint = hashlib.sha256(
+        json.dumps(manifest, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+    ).hexdigest()[:16] if manifest else ""
     meta = {
         "setting": setting,
         "start": str(params["start"]), "end": str(params["end"]),
+        "data_manifest": manifest,
+        "data_fingerprint": fingerprint,
         "sizes": params["sizes"], "priceticks": params["priceticks"],
         "slippages": params["slippages"], "rates": params["rates"],
         "capital": params["capital"],
