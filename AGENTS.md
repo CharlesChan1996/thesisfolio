@@ -5,9 +5,11 @@
 ## 先读
 
 - `README.md`：产品定位、快速开始、FAQ
+- `docs/IMPLEMENTATION_PLAN.md`：**功能点级实施计划（主线，逐条 review 后推进）**
+- `docs/roadmap.md`：版本主题与验收摘要
 - `docs/architecture.md`：组件与数据流
 - `docs/data.md`：Parquet schema、数据源限制、ensure 工作流
-- `docs/roadmap.md` / `docs/research-ledger.md`：v0.2+ 研究账本路线图
+- `docs/research-ledger.md`：研究数据库、事件/时间语义、决策与知识系统设计
 
 ## 架构路由（改什么去哪）
 
@@ -73,6 +75,6 @@ python scripts/check_env.py
 - 不提交 `data/`、`.vntrader/`、`*.parquet`、`*.pfx`、密钥或用户个人配置。
 - 测试必须离线：用 `monkeypatch` 构造 AKShare 返回的 DataFrame，不依赖网络。
 - 保持单一写入路径：行情只经过 `datalake.write_bars`；回测只读本地数据湖。
-- 保持简洁：新增组件前先判断它是否缩短「观点 → 证据 → 预测 → 结果」；不要引入常驻服务或第二套数据库，除非明确需要。
+- 保持简洁：新增组件前先判断它是否缩短「观点 → 证据 → 预测 → 结果」；除计划内的轻量 collector（v0.3.0）外不引入常驻服务；行情用 Parquet、结构化研究记忆用 SQLite `research.db`、Markdown 仅单向导出，避免双真源。
 - 项目名称统一为 `thesisfolio`，不要再引入旧名；内部 `QS_*` 环境变量暂保留兼容。
 - 需要升版本时同步：`VERSION`、`pyproject.toml`、`thesisfolio/__init__.py`、`pi/thesisfolio/package.json`、`CITATION.cff`、`installer/thesisfolio.iss`、`CHANGELOG.md`。

@@ -21,11 +21,11 @@ The long-term goal: make the trader's *research judgment* — theses, evidence, 
 
 | # | Capability | v0.1.2 | Target release |
 |---|---|---|---|
-| 1 | Remember what you're thinking | chat sessions only | v0.2.0 Research Ledger + cross-session context + session distillation |
-| 2 | Continuously observe the market | manual/one-click data update, real-time quotes, public news-source table | v0.3.0 observe engine; v0.3.2 news watch; v0.3.3 push; v0.5.0 macro/weather/event data |
-| 3 | Detect which changes affect your judgment | — | v0.3.0 rules + inbox; v0.3.3 proactive push; v0.4.0 deep-research triggers |
-| 4 | Research autonomously, find supporting & opposing evidence | ✅ AI can call market tools, AKShare MCP, web search, Office skills | v0.4.0 deep-research workflow + evidence snapshots + illustrated reports; v0.4.1 topic knowledge compilation |
-| 5 | Test past judgments against future market performance | strategy backtesting available | v0.2.1 minimal settlement loop; v0.6.1 calibration + knowledge feedback |
+| 1 | Remember what you're thinking | chat sessions only | v0.1.3 legacy asset/time-semantics bridge + v0.2.0 SQLite research memory and cross-session context |
+| 2 | Continuously observe the market | manual/one-click data update, real-time quotes, public news-source table | v0.3.0 collector/event dedupe; v0.3.2 interpretation/push; v0.5.0 macro/weather/event data |
+| 3 | Detect which changes affect your judgment | — | v0.3.0 rules/inbox; v0.3.2 proactive push; v0.4.0 deep-research triggers |
+| 4 | Research autonomously, find supporting & opposing evidence | ✅ AI can call market tools, AKShare MCP, web search, Office skills | v0.4.0 deep research/event study + evidence snapshots; v0.4.1 topic knowledge; v0.4.2 report skills integration |
+| 5 | Test past judgments against future market performance | strategy backtesting available | v0.2.2 verification/four-role decisions/calibration; v0.6.1 review feedback |
 
 The goal is not to store chat logs, but to accumulate reusable thesis versions, sourced evidence, settleable predictions, outcomes, and compiled topic knowledge so each session builds on the last.
 
@@ -110,42 +110,31 @@ tests/            unit tests
 
 **Platforms?** Windows 10/11 x64 installer for v0.1.1; core Python scripts can run on macOS/Linux from source.
 
-**Are the five capabilities all usable now?** v0.1.2 covers #4 (autonomous tool-using research) plus data/backtest/AI workspace. #1–#3 and #5 arrive through v0.2.0 memory, v0.2.1 verification, v0.3.0–v0.3.3 observation/reminders/news/push, v0.4.0–v0.4.1 deep research/topic knowledge, v0.5.0–v0.5.1 domain data/recipes and v0.6.0–v0.6.1 knowledge fusion/calibration; see [docs/roadmap.md](docs/roadmap.md).
+**Are the five capabilities all usable now?** v0.1.2 covers #4 (autonomous tool-using research) plus data/backtest/AI workspace. #1–#3 and #5 arrive through v0.1.3 legacy asset bridge, v0.2.0 memory, v0.2.1 experiments, v0.2.2 verification/decisions, v0.3.0–v0.3.2 observation/three pages/push, v0.4.0–v0.4.2 deep research/topics/report skills, v0.5.0–v0.5.1 domain data/recipes and v0.6.0–v0.6.1 knowledge fusion/calibration. Feature-level plan: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
 
 ## Roadmap
 
-Version numbers are re-planned from the current **v0.1.2** baseline. No `.x` placeholders; every release has an explicit number and acceptance criteria.
+**Feature-level review document: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)** (review and confirm item by item). Version summary:
 
-| Version | Theme | Core deliverables | Acceptance |
-|---|---|---|---|
-| **v0.1.2** (current baseline) | Reproducible research workbench | Data correctness/reproducibility fixes; Parquet data lake; `ensure` data workflow; vn.py backtest; pi/pi-web workspace; market tools and panels; unified thesisfolio naming | Import 1m data → MA cross backtest runs; missing data fails fast and can auto-fetch |
-| **v0.2.0** | Research memory core (cross-session start) | Markdown source of truth under `research/` (theses/evidence/predictions/outcomes/topics/session summaries) + `data/research.db` SQLite FTS5; `scripts/research.py` (`create/revise/list/show/context/ingest-session/due`); `research-memory` skill; pi `research` extension tools + `/research` panel; `session_start` / `before_agent_start` prior-context and due reminders | On a related second question the agent cites prior theses, evidence, outcomes and distinguishes inherit/revise/overturn/new; thesis versions are append-only |
-| **v0.2.1** | Minimal judgment verification loop | `scripts/verify.py` settles matured predictions against the local data lake using only post-prediction data; outcomes, hit rate, calibration by confidence/asset/theme; weekly/monthly review Markdown | Thesis → prediction → auto settlement → review; look-ahead data rejected |
-| **v0.3.0** | Proactive observation engine | `scripts/observe.py --once/--dry-run`: update data lake; check due dates, price thresholds, events, keywords, topic indicators; write `research/inbox/` + `research/observations/`; URL/content hash dedupe, rule cooldown, single-instance lock/log | Manual run produces deduped inbox items; same event never spams |
-| **v0.3.1** | Scheduler and in-app reminders | `install_schedule.ps1` / `安装定时任务.cmd` registering Windows Task Scheduler (every 30 min during market hours + 15:35 close task); pi extension reads inbox: `session_start` notify, `before_agent_start` inject unread summary, polling while session open (cleanup on `session_shutdown`); `/inbox` panel (mark read / ignore / ask AI) | Tasks run while workbench is closed; next open shows unread reminder and links to thesis/topic |
-| **v0.3.2** | News watch and rule matching | Enable only stable RSS + AKShare news endpoints from `research_desk/channels.tsv` (no 73-page HTML crawl in first version); store `source/url/title/published_at/fetched_at/sha256/snippet`; theses, topic pages and watchlist declare monitors (keyword/symbol/threshold/event/indicator); optional LLM brief only for matched items | Relevant news hits a specific thesis/topic and enters inbox; duplicates deduped; unmatched news produces no notification and no LLM cost |
-| **v0.3.3** | Proactive push and daily digest | `scripts/notify.py` pluggable channels: inbox, Windows Toast, generic Webhook (Feishu/DingTalk/WeCom), optional SMTP; priorities `info / review / urgent`; only `urgent` triggers OS notification; 15:35 daily tracking digest; snooze/read/quiet hours; local `config/notify.toml` (not committed) | High-priority alerts reach user with workbench closed; routine info stays in inbox; same item never repeatedly interrupts within a day |
-| **v0.4.0** | Deep research and event study | `deep-research` / `event-study` skills: decompose subquestions → internal context → external search (pi-web-access/aktools/data lake) → mandatory opposing/alternative evidence → evidence snapshots (URL, fetched_at, sha256) → charts and Markdown/docx/pptx report; `ask_user` confirmation before new thesis/prediction/topic updates | Researching historical Fed hiking/cutting cycles yields evidence snapshots, charts, report, topic draft and proposed thesis |
-| **v0.4.1** | Topic knowledge compilation (LLM wiki) | `scripts/wiki.py` compiles evidence/research/reviews into `research/topics/` (transmission chains, historical cases, indicators, invalidation conditions, open questions); maintains `research/raw/`, `topics/index.md`, `log.md`; evidence traceability; topic pages can declare monitors | Topic page states when a pattern works/fails and every key fact is traceable; next research reuses it directly |
-| **v0.5.0** | Domain data (macro/weather/events) | Data lake adds `data/series/` (time series) and `data/events/` (FOMC, data releases, weather events), same `source/fetched_at/hash` + manifest; Provider contract; optional official sources: FRED, NOAA/NASA POWER, government/exchange calendars | One macro/weather series and one event calendar can be fetched/queried with provenance |
-| **v0.5.1** | Scenario recipes and continuous tracking | Reusable recipes: Fed rate cycle, El Niño and agricultural commodities; topic page templates, data requirements, monitor rules, report templates; `observe.py` tracks weather indicators and prices, thresholds trigger reminders or deep research | "Track this year's El Niño impact on agriculture" runs topic init → tracking → alert → report end to end |
-| **v0.6.0** | Cross-session knowledge fusion | Full Context Builder: cross-session/cross-topic recall of prior theses/evidence/outcomes/topic pages/events; structured Research Brief (inherit/revise/overturn/new); topic auto-update; optional local embeddings and relation table/graph view only when needed | New questions are augmented by prior assets; agent states what is inherited, new, or contradicted |
-| **v0.6.1** | Calibration and review feedback | Calibration by theme/asset/confidence; review conclusions, invalidation conditions and effective transmission chains written back to topic pages/playbooks; asset reuse metrics (citations, hit rate, topic update frequency) | Every verification feeds knowledge and affects the next judgment; visible which knowledge is validated or retired |
-| **v0.7.0** | Asset governance and release | Stable CLI/API and schema versioning; data/knowledge backup/restore/export (Markdown/Parquet); upgrade migrations; docs, English README, Windows installer and release process; optional graph/semantic index plugins | `data + research` assets fully restored on a new machine; upgrades never lose history |
-| **v1.0.0** | Stable research asset platform | Stable loop: memory → observation → proactive alerts → deep research → verification → review feedback; third-party Provider/Notifier plugin mechanism; complete tests and release | New user can complete "write thesis → active tracking → prediction settlement → review reuse" end to end |
+- **v0.1.2 (current baseline)** — reproducible research workbench: data lake, `ensure`, vn.py backtest, pi/pi-web, market tools and panels.
+- **v0.1.3** — legacy asset bridge and time semantics: inventory/read-only bridge for old QuantStudio `desk.sqlite` news, qhrb/qhrb_people, old PostgreSQL futures data, old results and `qs-*` skills; `QS_DATA_DIR`; evidence snapshots; fields `occurred_at / published_at / first_seen_at / analyzed_at / decided_at / tradable_at / outcome_at`; never copy 22GB data into the repo.
+- **v0.2.0** — structured research memory core (SQLite-first): `data/research.db` (observation / event / link / thesis+version / job, with run/decision/outcome reserved), FTS5; `scripts/research.py` (thesis/context/ingest-session/due); news reprints merged into one event with status timeline; Context Builder v1; pi `research` extension + `/research` panel; one-way Markdown export.
+- **v0.2.1** — research experiments and hypothesis branches: split a thesis into subquestions; `run` experiment registry with fixed entry/exit/cost/sample/data manifest; JM-001 sample and A–G experiment templates; `experiment_create/list/compare`; report insufficient samples explicitly.
+- **v0.2.2** — verification, four-role decisions and calibration: `verify.py` settles using only post-prediction data; decision records (base rule / user initial / AI independent / user final); shadow tracking for skipped opportunities and optional control group; hit-rate calibration and review.
+- **v0.3.0** — proactive observation engine: lightweight resident Python collector (no LLM) plus `--once`; configurable polling for news/announcements/bars/close tasks; source health monitoring; rule engine (keyword/symbol/threshold/event/indicator); job scheduling/retries; inbox, dedupe/cooldown/quiet hours; sleep catch-up with recorded delay.
+- **v0.3.1** — three-page workbench and in-app reminders: pi-web `/today` (what deserves reconsideration + evidence + linked thesis), `/research` (hypotheses/versions/experiments), `/review` (four-role decisions/reviews), `/inbox`; `session_start` notify and `before_agent_start` unread summary; no second SPA.
+- **v0.3.2** — event interpretation and proactive push: LLM interpretation only for rule hits (record model/prompt/token/time); `notify.py` supporting inbox, Windows Toast, generic Webhook, optional SMTP; `info/review/urgent` priority; only urgent triggers OS notification; 15:35 daily digest; snooze/quiet/cooldown.
+- **v0.4.0** — deep research and event study: `deep-research` / `event-study` skills; internal context → external search → opposing/alternative evidence → evidence snapshots → charts/reports (Markdown/docx/pptx); two-stage blind historical event selection; dynamic supply-chain transmission (event→asset, versioned/confidence).
+- **v0.4.1** — topic knowledge compilation and supply-chain knowledge base: `scripts/wiki.py` exports `research/topics/` one-way from SQLite (transmission chains/historical cases/indicators/invalidation/open questions); evidence traceability checks; typed links relation table and optional graph view; topic monitors.
+- **v0.4.2** — report skills integration: `qs-morning / qs-weekly / qs-spot / qs-index` remove hardcoded legacy paths and link to unified event/thesis/evidence/outcome and evidence keys; keep source checks/PDF/HTML chain; verify licenses, do not copy restricted data.
+- **v0.5.0** — domain data expansion: `data/series/` (macro/weather/positions/industry indicators) and `data/events/` (FOMC/data releases/weather events); Provider contract; optional FRED, NOAA/NASA POWER, government/exchange calendars.
+- **v0.5.1** — scenario recipes and continuous tracking: Fed rate cycle, El Niño and agricultural commodities; topic/data/monitor/report templates; continuous tracking with threshold-triggered alerts or deep research.
+- **v0.6.0** — cross-session knowledge fusion: Context Builder v2 cross-session/topic/event recall, output inherit/revise/overturn/new + conflicts + evidence; historical analogues; topic auto-update; optional local embeddings/relation graph when FTS is insufficient.
+- **v0.6.1** — calibration feedback and asset metrics: calibration by confidence/asset/theme/event type; review conclusions/invalidation/transmission chains written back to topic/playbook; reuse metrics and AI-vs-human value statistics.
+- **v0.7.0** — asset governance and release: schema migrations, backup/restore/export, stable CLI/API, Provider/Notifier plugin interfaces, docs/English README/installer release.
+- **v1.0.0** — stable research asset platform: full loop memory → observation → reminders → deep research → experiments/verification → review feedback.
 
-### Key dependencies
-
-```text
-v0.2.0 ledger/context
-   ├── v0.2.1 verification loop
-   ├── v0.3.0 observe → v0.3.1 scheduler/reminders → v0.3.2 news watch/rules → v0.3.3 push/digest
-   ├── v0.4.0 deep research/event study → v0.4.1 topic compilation → v0.5.1 scenario recipes
-   └── v0.6.0 knowledge fusion → v0.6.1 calibration feedback → v0.7.0 governance/release → v1.0.0 stable
-v0.5.0 domain data → v0.5.1 scenario recipes
-```
-
-See [docs/roadmap.md](docs/roadmap.md) and [docs/research-ledger.md](docs/research-ledger.md).
+See [docs/roadmap.md](docs/roadmap.md), [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) and [docs/research-ledger.md](docs/research-ledger.md).
 
 ## Disclaimer
 

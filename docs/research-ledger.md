@@ -1,105 +1,124 @@
-# 研究记忆与知识系统（Research Memory）— v0.2+ 设计
+# 研究记忆与知识系统（Research Memory）— 设计文档
 
-> 目标：让研究判断从一次会话里的临时结论，变成可积累、可检索、可验证、可复用的资产，并在下一次研究时自动提供上下文。
+> 依据《思路推演》与现有 thesisfolio 架构整理。功能点级执行计划见 [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md)。
 
-## 第一性原理
+## 目标
 
-一次会话里值得长期保留的不是聊天全文，而是提炼后的五类东西：
+把交易者的研究过程沉淀为可复用资产，而不是保存聊天全文：
 
-| 类型 | 内容 | 存放位置 |
-|---|---|---|
-| 事实/观察 | 行情、宏观、天气、新闻事件，带来源与时间 | Parquet 数据湖 / `data/research.db` 观察表 |
-| 判断/观点 | 方向、标的、期限、置信度、可证伪条件、下次复查日；版本只追加 | `research/theses/` Markdown |
-| 证据 | 原文快照、URL、抓取时间、sha256、立场（支持/反证/替代解释） | `research/raw/` + SQLite 索引 |
-| 结构性知识 | 主题页：传导链、历史案例、监测指标、失效条件、经验教训 | `research/topics/`（LLM wiki） |
-| 结果与教训 | 预测结算、命中/未命中、最大不利偏移、校准、复盘 | `research/predictions/`、`research/reviews/` |
+- 记住你在想什么（观点/假设版本）
+- 持续观察市场发生了什么（observation / event）
+- 主动发现什么变化影响判断（规则、事件、期限、阈值）
+- 自主开展研究，寻找支持证据与反证（deep research / event study）
+- 用未来市场表现检验判断（prediction / outcome / 四类决策 / 校准）
 
-**原始 pi session 只作溯源，不直接当知识库**：每次会话结束或用户说“沉淀”时提炼成候选观点/证据/主题页更新，经用户确认后入库。
-
-## 分层存储
+## 三层数据
 
 ```text
-data/
-├── bars/                 行情 OHLCV Parquet（已有）
-├── series/               宏观/天气等时间序列 Parquet（v0.5.0）
-├── events/               FOMC、经济数据发布、天气事件（v0.5.0）
-└── research.db           SQLite FTS5 索引 + 关系表 + 校准统计（可重建）
+客观市场数据（Parquet 数据湖，可追溯）
+├── data/bars/           OHLCV 行情（现有）
+├── data/series/         宏观/天气/持仓/产业指标时间序列（v0.5.0）
+├── data/events/         FOMC/数据发布/天气/公告事件日历（v0.5.0）
+└── research/raw/        新闻/公告/研报原文快照 + URL + fetched_at + sha256
 
-research/                 Markdown 为真源，人可读、git 可版本化、Obsidian 友好
-├── raw/                  证据原文快照（不可变）+ sha256
-├── theses/2026/TH-0001.md
-├── predictions/
-├── reviews/2026-W52.md
-├── topics/               主题页：fed-rate-cycle.md、el-nino-agriculture.md、rb-steel.md
-├── sessions/             会话沉淀摘要（引用原始 pi session，不复制全文）
-├── inbox/                待复核变化
-└── log.md                追加式操作日志
+AI 研究数据（SQLite data/research.db 为唯一结构化真源）
+├── observation          原始新闻/数据/事实，保留版本、来源、hash
+├── event                真实世界事件：合并转载、状态演变、时间线
+├── link                 event/observation/evidence/thesis/topic 的 typed links
+├── thesis + thesis_version   个人假设，可证伪条件，旧版本只追加
+├── run                  研究实验/任务（固定评估规范、输入、产物、结果）
+├── decision             决策记录（四类角色，见下）
+├── outcome              事件后市场反馈/预测结算
+└── job                  监听、复查、重试、调度任务
+
+个人决策数据（同一 research.db，与 thesis/outcome 关联）
+├── 基础规则判断
+├── 我的初判（看 AI 意见之前）
+├── AI 独立判断
+├── 我的终判
+├── 实际交易 / 放弃的交易
+└── 复盘结果
+
+派生阅读层（单向导出，不做第二写入口）
+├── research/topics/     主题页（传导链/历史案例/监测指标/失效条件）
+├── research/reviews/    周/月复盘 Markdown
+└── Markdown 导出（thesis/event/主题）
 ```
 
-- **Markdown**：观点、主题页、复盘、证据索引；人可读、可 diff、可迁移。
-- **SQLite**：FTS5 全文检索、到期查询、typed links 关系表、校准统计；可由 Markdown + Parquet 重建。
-- **Parquet**：行情、宏观/天气序列、事件；与同目录 `_overview.json`/manifest 一起记录 source、adj、fetched_at、hash。
-- **pi-memory**：只放 agent 工作记忆（用户偏好、临时笔记、daily log）；领域资产放项目内 `research/`，不依赖某个 agent 的私有记忆。
-- **图/向量**：先不引入；关系用 frontmatter 的 typed links + SQLite 关系表，语义检索等 FTS5 + 结构化过滤不够时再加本地 embedding。
+说明：早期草案用“Markdown 真源 + SQLite 索引”。随着事件去重、实验、四类决策、时间窗口、job 调度等强关系/强时效需求出现，改为 **SQLite 作为结构化真源，Markdown 作为单向导出和阅读层**，避免双写不一致。行情仍存 Parquet 数据湖；旧 PostgreSQL 只作为可选数据源/桥接，不成为公共版本默认依赖。
 
-## 核心记录模型
+## 时间语义（必须保留）
 
-| 记录 | 关键字段 | 说明 |
-|---|---|---|
-| 观点 `thesis` | id、版本、标题、方向/标的、期限、置信度(0-100)、**可证伪条件**、反向条件、下次复查日、状态(active/hit/miss/expired/dropped)、父问题 | 每次修改生成新版本，旧版本不可改 |
-| 证据 `evidence` | id、thesis_id、stance(support/oppose/alternative)、来源类型、URL、标题、发布时间、抓取时间、原文片段、sha256 | 同一文章只记一次；冲突来源并存 |
-| 观察 `observation` | id、时间、类型(行情/新闻/公告/宏观/天气/持仓)、标的、指标、值、来源 | 由观察层写入；去重 |
-| 关联 `link` | from(evidence/observation/thesis/topic)、to(...)、关系(支持/削弱/冲突/属于主题/触发复查)、依据 | 模型推断与原文事实分开 |
-| 判断变更 `decision` | id、thesis_id、时间、旧→新、理由、触发因素(人工/观察/验证) | 记录“为什么改主意” |
-| 预测 `prediction` | id、thesis_id、标的、基准时点/价格、方向、目标区间、到期日、结算口径 | 到期按数据湖结算 |
-| 结果 `outcome` | prediction_id、结算时点、实际涨跌、方向命中、最大不利偏移、备注 | 只使用预测时点之后的数据 |
-| 主题页 `topic` | slug、标题、状态、相关标的、监测指标、开放问题、最后更新时间 | LLM wiki 编译产物，供跨会话检索与继承 |
-| 会话沉淀 `session_note` | session_id、日期、涉及 thesis/topic/evidence、结论摘要 | 指向原始 pi session 文件 |
+| 字段 | 含义 |
+|---|---|
+| `occurred_at` | 事件实际发生时间 |
+| `published_at` | 原始信息发布时间 |
+| `first_seen_at` | 系统首次采集/发现时间 |
+| `analyzed_at` | AI 分析完成时间（记录模型/prompt 版本） |
+| `decided_at` | 用户确认判断/决策时间 |
+| `tradable_at` | 对应合约首次可模拟成交时间 |
+| `outcome_at` | 市场反馈/结果结算时间 |
 
-## 两个关键新能力
+统一使用 `Asia/Shanghai`；所有回放/验证必须用当时可见的信息与 `tradable_at`，禁止把晚发现的消息当成更早已知。
 
-### 1. Context Builder（跨会话“举一反三”）
+示例：蒙古煤矿事故第 1 篇首发 → 财联社/金十等转载 → Mysteel 补充产能 → 矿方公告 → 监管确认停产 → 提前复产。数据库形成 **7 条 observation → 1 个持续演化 event → 独立事实/版本 → 受影响品种 → 需要重新检验的 thesis**，不把转载当独立确认。
 
-在任何新研究或回测前，先生成精简的 **Research Brief**：
+Event 状态建议：`rumor / reported / confirmed / implementing / revised / closed`，保留每次状态变化的时间和来源。
 
-```text
-问题/新想法
-  → 主题页：相关传导链、历史案例、监测指标
-  → 旧观点：相关 thesis（含已结算 outcome 与失败教训）
-  → 当前活跃预测与待复查项
-  → 近期观察/证据/冲突
-  → 输出：继承 / 修订 / 推翻 / 新增 + 还缺什么证据
-```
+## 研究与决策模型
 
-`scripts/research.py context --topic <topic>` 输出结构化 JSON/Markdown；pi 扩展通过 `before_agent_start` 或 `context_search` 工具注入。没有这一步，保存再多会话也不会自动融合。
+| 记录 | 关键字段 |
+|---|---|
+| `thesis` | id、标题、标的/主题、方向、置信度、期限、可证伪条件、反向条件、`next_review_at`、状态、父问题/子问题 |
+| `run` | id、父 thesis、假设变体、固定评估规范（入场/离场/成本/样本/区间/数据 manifest）、状态、产物、结果摘要 |
+| `prediction` | thesis_id、标的、基准时点/价格、方向/目标区间、到期日、结算口径 |
+| `outcome` | prediction/run/机会 id、结算时点、实际涨跌、命中、最大不利偏移、备注（只用结算时点后数据） |
+| `decision` | opportunity id、role（base_rule / user_initial / ai_independent / user_final）、判断、理由、时间 |
+| `job` | 类型（watch/verify/review）、计划时间、状态、重试次数、去重键 |
 
-### 2. 会话沉淀（Session Distillation）
+- 同一机会保留四个独立决定；即使放弃也继续影子跟踪；可选随机对照组（仅人工复查）用于评估 AI 的因果价值。
+- AI 独立判断必须在看到用户意见之前保存，避免锚定/偏见污染对照。
+- **AI 做研究自由**：理解语义、提出产业链传导、提出假设、找反证、决定研究方向；**程序做确定性约束**：原始数据、数值计算、时间校验、回测、保证金/风险、权限、版本存档。
 
-`scripts/research.py ingest-session` 或用户说“沉淀一下”时：
+## 跨会话记忆（Context Builder + Session Distillation）
 
-1. 读取刚结束的会话摘要（pi session 文件）；
-2. 提取候选：新观点、观点修订、预测、证据、主题页更新、待验证问题；
-3. 用 `pi-ask-user` 确认；
-4. 写入 Markdown（旧版本只追加）+ 更新 SQLite 索引 + 记录原 session 引用。
+**Context Builder**：输入新问题/标的/主题，输出精简 Research Brief：
 
-## 主动观察、提醒与验证闭环
+- 相关旧 thesis（含版本、结果、失败教训）
+- 相关 event/evidence/topic/历史相似事件
+- 当前活跃 prediction、待复查项、冲突
+- 明确建议：继承 / 修订 / 推翻 / 新增 + 还缺什么证据
 
-- `scripts/observe.py`（v0.3.0）：更新数据湖；检查价格阈值、到期日、事件日期、关键词和主题指标；规则命中写入 `research/inbox/` 与 `research/observations/`；URL/内容哈希去重、规则冷却、单实例锁。
-- 调度与工作台提醒（v0.3.1）：Windows 任务计划（交易时段每 30 分钟 + 15:35 收盘任务）触发；pi 扩展在 `session_start` 提示未读、`before_agent_start` 注入未读摘要，`/inbox` 面板查看与处理。
-- 新闻监听与规则匹配（v0.3.2）：只启用稳定 RSS 与 AKShare 快讯；观点/主题页/自选声明 monitors；只对命中项按需调用 LLM 生成简短影响解读。
-- 主动推送（v0.3.3）：`scripts/notify.py` 支持 inbox / Windows Toast / 通用 Webhook / 可选 SMTP；只对 urgent 弹系统通知，15:35 生成每日跟踪摘要，支持 snooze、已读、静音时段。
-- `scripts/verify.py`（v0.2.1）：到期预测只读预测时点之后的数据湖数据结算；生成 outcome、校准统计、周/月复盘。
-- `scripts/wiki.py`（v0.4.1）：deep-research 产出的证据/图表编译进 `research/topics/`；校验事实可追溯到 raw/证据；复盘结论反写主题页（v0.6.1 完整反哺）。
+检索首先用 SQLite FTS5 + 标签/标的/主题 + typed links；只有结构化检索不足时再引入本地 embedding，不把向量库/图数据库作为必需。
 
-## 场景映射
+**Session Distillation**：读取会话摘要 → 提取候选 event/evidence/thesis 版本/实验/待研究问题 → `pi-ask-user` 确认 → 写入 `research.db` + 引用原始 pi session。原 session 只存不在知识库复制全文。
 
-- **历史事件研究**（如美联储加息降息）：v0.4.0 `event-study` + 深度研究 → 主题页 `fed-rate-cycle.md` + 证据快照 + 报告 + 监测规则（v0.4.1 编译）。
-- **厄尔尼诺与农产品**：v0.5.0 `series`/`events` 数据 + v0.5.1 场景模板（主题页传导链、监测规则、报告模板）+ 定期 observe → 阈值提醒或触发 deep research。
-- **新想法融合旧观点**：v0.6.0 context builder 先召回旧 thesis/outcome/topic，再回测或深度研究；新结论写回主题页与新版本观点，v0.6.1 校准反哺。
+## 主动监听与推送（v0.3.0–v0.3.2）
 
-## 原则
+- 轻量 Python collector 常驻（或 `--once` 调试），只做采集/去重/规则/job；**LLM 不常驻、不做全量分析**。
+- 频率：快讯 2–5 分钟、产业源 15–60 分钟、公告按发布习惯、K 线完成时、收盘任务、发布窗口数据；休眠恢复补采并记录延迟。
+- monitors 来自 thesis/topic/watchlist/events：关键词、标的、价格阈值、事件日期、指标阈值。
+- 命中写入 `research/inbox/` + observation；URL/内容哈希去重；规则冷却、安静时段、单实例。
+- 命中后才按需调用 LLM 生成影响解读（支持/削弱哪些 thesis、关键未知、下一步观察），记录模型/prompt/token。
+- 推送分级：`info / review / urgent`；仅 urgent 弹 Windows Toast/Webhook；inbox 始终保留；15:35 每日摘要；snooze/已读/静音。
+- 工作台内：pi 扩展 `session_start` 提醒、`before_agent_start` 注入未读、`/today` `/research` `/review` `/inbox` 页面；不另做第二套 SPA。
 
-- 旧判断不删除：只追加版本；结果验证只看预测时点之后的数据。
-- 证据与推断分开：原文事实、模型推断、人的决定分字段记录。
-- 先规则后模型：定时观察与提醒用确定性规则，触发后才调用 LLM，不做 24 小时常驻 Agent。
-- 不要求全自动：先由人确认，再逐步开放自主流程。
+## 研报与主题知识
+
+- **主题页** `research/topics/`：传导链、历史案例、监测指标、失效条件、开放问题、关联 thesis/event；由 SQLite 单向导出；`scripts/wiki.py` 校验事实可追溯到 evidence/raw。
+- **四个研报 skill**（`qs-morning` / `qs-weekly` / `qs-spot` / `qs-index`，v0.4.2）：接入统一 event/thesis/evidence/outcome，保留来源校验/checks/PDF/HTML 流程；去除旧绝对路径，不复制受限数据/全部旧脚本。
+- **深度研究**（v0.4.0）：历史事件研究采用两阶段选择（先盲选案例，再揭示后续），强制反证/替代解释，图表与 Markdown/docx/pptx 报告；事件→产业链→品种的传导路径保留版本与置信度。
+
+## 旧资产桥接（v0.1.3）
+
+- 旧 QuantStudio 工作区（D 盘）保留为本地资产源，不复制 22GB 数据进仓库/安装包；通过清单和 `QS_DATA_DIR`/本地配置接入。
+- 优先资产：`research_desk/desk.sqlite`（新闻/轮询）、`results/qhrb/positions.csv`、`results/qhrb_people/{panel,events}.csv`、旧 PostgreSQL 选定合约/区间、旧 results 研究记录、四个 `qs-*` skills。
+- 旧新闻/数据的原始时间与哈希必须保留；缺少真实首发时间的记录不能当作可执行信号。
+- 旧原型 `cloud-research-workbench` / `quantstudio-pi` 不产品化；旧脚本只移植服务闭环的少数模块。
+
+## 原则与非目标
+
+- 结构化真源唯一：SQLite `research.db`；行情 Parquet；Markdown 单向导出。
+- 旧判断不删除、只追加版本；验证只用预测时点之后的数据。
+- 规则先行、LLM 按需；不常驻 LLM、不自动下单。
+- 不预先引入 Neo4j、向量数据库、多 Agent 编排、实盘、多用户 SaaS；每加组件必须解决已出现的具体问题。
