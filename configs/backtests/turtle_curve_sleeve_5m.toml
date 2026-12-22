@@ -1,0 +1,41 @@
+name = "turtle_curve_sleeve_5m"
+description = "四因子组合对照，500万元海龟子账户；无品种固定资本切分；按可用保证金开仓；真实换月"
+strategy = "strategies.turtle_strategy:TurtleStrategy"
+
+[data]
+source = "continuous"
+vt_symbols = [
+  "I888.DCE", "J888.DCE", "JM888.DCE", "RB888.SHFE", "HC888.SHFE",
+  "TA888.CZCE", "PP888.DCE", "EB888.DCE",
+  "CF888.CZCE", "RU888.SHFE", "SP888.SHFE",
+  "SM888.CZCE", "AL888.SHFE",
+  "SC888.INE",
+  "IF888.CFFEX",
+]
+interval = "1m"
+start = 2010-01-01
+end = "latest"
+
+[cost]
+capital = 5_000_000
+commission = "exact"
+rate = 0.0
+slippage_ticks = 1
+default_pricetick = 1
+use_real_priceticks = true
+block_limit_fill = true
+apply_roll_cost = true
+enforce_margin_limit = true
+
+[setting]
+capital = 5_000_000
+entry_window = 24
+exit_window = 6
+cci_window = 10
+cci_signal = 10
+n_window = 15
+unit_limit = 2
+risk_level = 0.002
+max_notional_ratio = 0.05
+portfolio_allocation = false
+daily_fallback = 1

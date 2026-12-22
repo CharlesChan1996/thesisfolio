@@ -1,0 +1,37 @@
+# 更贴近实盘的成本假设：真实最小变动价位 + 每笔 1 跳滑点 + 万分之 1 手续费
+# 手续费/滑点请按你自己的期货公司费率调整（不同品种差别很大，有的按手收取）
+
+name = "turtle_v50_realcost"
+description = "v50 参数，真实 tick + 1 跳滑点 + 万一手续费，2023-01-01 ~ 最新"
+strategy = "strategies.turtle_strategy:TurtleStrategy"
+
+[data]
+vt_symbols = [
+  "I888.DCE", "J888.DCE", "JM888.DCE", "RB888.SHFE", "HC888.SHFE",
+  "TA888.CZCE", "PP888.DCE", "EB888.DCE",
+  "CF888.CZCE", "RU888.SHFE", "SP888.SHFE",
+  "SM888.CZCE", "AL888.SHFE",
+  "SC888.INE",                 # ZC 已移出：2023 年起无成交，回测里全是假成交
+  "IF888.CFFEX",
+]
+interval = "1m"
+start = 2023-01-01
+end = "latest"
+
+[cost]
+capital = 10_000_000
+rate = 0.0001
+slippage_ticks = 1
+default_pricetick = 1
+use_real_priceticks = true   # 读取 reference/priceticks.csv
+
+[setting]
+entry_window = 24
+exit_window = 6
+cci_window = 10
+cci_signal = 10
+n_window = 15
+unit_limit = 2
+risk_level = 0.002
+max_notional_ratio = 0.05
+daily_fallback = 1

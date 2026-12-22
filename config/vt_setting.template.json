@@ -1,0 +1,8 @@
+{
+  "database.name": "duckdb",
+  "database.database": "data/bars",
+  "database.timezone": "Asia/Shanghai",
+  "log.active": false,
+  "log.console": false,
+  "log.file": false
+}

@@ -1,0 +1,32 @@
+name = "turtle_wf_cf_test"
+description = "走向前参数研究；CF888.CZCE；真实合约 + 换月成本"
+strategy = "strategies.turtle_strategy:TurtleStrategy"
+
+[data]
+source = "continuous"
+vt_symbols = ["CF888.CZCE"]
+interval = "1m"
+start = 2023-01-01
+end = "latest"
+
+[cost]
+capital = 10_000_000
+commission = "exact"
+rate = 0.0
+slippage_ticks = 1
+default_pricetick = 1
+use_real_priceticks = true
+block_limit_fill = true
+apply_roll_cost = true
+
+[setting]
+entry_window = 24
+exit_window = 6
+cci_window = 10
+cci_signal = 10
+n_window = 15
+unit_limit = 2
+risk_level = 0.002
+max_notional_ratio = 0.05
+daily_fallback = 1
+

@@ -1,0 +1,73 @@
+kind	category	name	endpoint
+html	政策	中国人民银行	https://www.pbc.gov.cn/goutongjiaoliu/113456/113469/index.html
+html	政策	国家统计局	https://www.stats.gov.cn/sj/zxfb/
+html	政策	国家发展改革委	https://www.ndrc.gov.cn/xwdt/xwfb/
+html	政策	商务部	https://www.mofcom.gov.cn/xwfb/
+html	政策	财政部	https://www.mof.gov.cn/zhengwuxinxi/caizhengxinwen/
+html	政策	证监会	https://www.csrc.gov.cn/csrc/c100028/common_list.shtml
+html	政策	国家外汇管理局	https://www.safe.gov.cn/safe/whxw/index.html
+html	行业	国家能源局	https://www.nea.gov.cn/
+html	行业	生态环境部	https://www.mee.gov.cn/ywdt/hjywnews/
+html	行业	农业农村部	https://www.moa.gov.cn/xw/zwdt/
+html	行业	钢联 Mysteel	https://news.mysteel.com/
+html	行业	隆众资讯	https://www.oilchem.net/
+html	行业	上海有色网 SMM	https://news.smm.cn/
+html	行业	中钢协	http://www.chinaisa.org.cn/
+html	行业	中国棉花网	https://www.cncotton.com/
+html	行业	中国煤炭市场网	https://www.cctd.com.cn/
+html	行业	上期所公告	https://www.shfe.com.cn/publicnotice/notice/
+html	行业	中金所通知	http://www.cffex.com.cn/jystz/
+html	行业	郑商所公告	http://www.czce.com.cn/cn/jysgg/H770301index_1.htm
+ak	快讯	东方财富	stock_news_global_em|https://kuaixun.eastmoney.com/
+ak	快讯	同花顺	stock_news_global_ths|https://news.10jqka.com.cn/realtimenews.html
+ak	快讯	富途	stock_news_global_futu|https://news.futunn.com/
+ak	快讯	新浪财经	stock_news_global_sina|https://finance.sina.com.cn/7x24/
+ak	快讯	财联社	stock_news_global_cls|https://www.cls.cn/telegraph
+ak	行业	上海金属网	futures_news_shmet|https://www.shmet.com/
+rss	央行	美联储	https://www.federalreserve.gov/feeds/press_all.xml
+rss	央行	欧洲央行	https://www.ecb.europa.eu/rss/press.html
+rss	央行	英国央行	https://www.bankofengland.co.uk/rss/news
+rss	央行	日本央行	https://www.boj.or.jp/en/rss/whatsnew.xml
+rss	央行	加拿大央行	https://www.bankofcanada.ca/content_type/press-releases/feed/
+rss	央行	澳洲联储	https://www.rba.gov.au/rss/rss-cb-media-releases.xml
+rss	央行	国际清算银行	https://www.bis.org/doclist/all_pressrels.rss
+rss	宏观	美国劳工统计局 CPI	https://www.bls.gov/feed/cpi.rss
+rss	宏观	美国劳工统计局就业	https://www.bls.gov/feed/empsit.rss
+rss	宏观	美国经济分析局	https://www.bea.gov/news/rss.xml
+rss	宏观	IMF	https://www.imf.org/en/News/Rss
+rss	宏观	WTO	https://www.wto.org/library/rss/latest_news_e.xml
+rss	宏观	世界银行博客	https://blogs.worldbank.org/en/opendata/rss.xml
+rss	能源	美国 EIA 能源观察	https://www.eia.gov/rss/todayinenergy.xml
+rss	能源	美国 EIA 新闻	https://www.eia.gov/rss/press_rss.xml
+rss	能源	OilPrice	https://oilprice.com/rss/main
+rss	能源	Rigzone	https://www.rigzone.com/news/rss/rigzone_latest.aspx
+rss	农业	USDA	https://www.usda.gov/rss/latest-releases.xml
+rss	农业	USDA 海外农业局	https://www.fas.usda.gov/rss.xml
+rss	农业	粮农组织	https://www.fao.org/feeds/fao-newsroom-rss/en/
+rss	金属	Mining.com	https://www.mining.com/feed/
+rss	金属	Mining Weekly	https://www.miningweekly.com/page/latest-news/feed
+rss	市场	华尔街日报市场	https://feeds.a.dj.com/rss/RSSMarketsMain.xml
+rss	市场	CNBC 国际	https://www.cnbc.com/id/100727362/device/rss/rss.html
+rss	市场	CNBC 能源	https://www.cnbc.com/id/19836768/device/rss/rss.html
+rss	市场	CNBC 经济	https://www.cnbc.com/id/20910258/device/rss/rss.html
+rss	市场	Investing 商品	https://www.investing.com/rss/news_11.rss
+rss	市场	金融时报市场	https://www.ft.com/markets?format=rss
+rss	市场	BBC 商业	https://feeds.bbci.co.uk/news/business/rss.xml
+rss	市场	MarketWatch	https://feeds.content.dowjones.io/public/rss/mw_topstories
+rss	市场	日经亚洲	https://asia.nikkei.com/rss/feed/nar
+rss	航运	海运新闻	https://www.hellenicshippingnews.com/feed/
+rss	航运	gCaptain	https://gcaptain.com/feed/
+
+html	行业	中国棉花信息网	https://www.cottonchina.org.cn/
+html	行业	中国饲料工业协会	https://www.chinafeed.org.cn/
+html	行业	中国粮油信息	https://www.chinagrain.cn/
+html	行业	我的钢铁网	https://www.mysteel.com/
+rss	宏观	美国经济分析局官方	https://www.bea.gov/rss/rss.xml
+html	农业	FAO 新闻	https://www.fao.org/newsroom/en
+rss	市场	联合国新闻经济	https://news.un.org/feed/subscribe/en/news/topic/economic-development/feed/rss.xml
+rss	能源	Carbon Brief	https://www.carbonbrief.org/feed/
+rss	农业	AgWeb	https://www.agweb.com/rss
+rss	市场	CNBC 金融	https://www.cnbc.com/id/10000664/device/rss/rss.html
+rss	航运	Splash247	https://splash247.com/feed/
+rss	金属	Australian Mining	https://www.australianmining.com.au/feed/
+rss	能源	PV Magazine	https://www.pv-magazine.com/feed/

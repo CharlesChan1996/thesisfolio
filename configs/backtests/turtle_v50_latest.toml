@@ -1,0 +1,49 @@
+# 同 v50 参数与成本，数据延长到数据库最新（导入 2026 年新数据后使用）
+
+name = "turtle_v50_latest"
+description = "v50 参数，2023-01-01 ~ 数据库最新"
+strategy = "strategies.turtle_strategy:TurtleStrategy"
+
+[data]
+vt_symbols = [
+  "I888.DCE", "J888.DCE", "JM888.DCE", "RB888.SHFE", "HC888.SHFE",
+  "TA888.CZCE", "PP888.DCE", "EB888.DCE",
+  "CF888.CZCE", "RU888.SHFE", "SP888.SHFE",
+  "SM888.CZCE", "AL888.SHFE",
+  "SC888.INE",                 # ZC 已移出：2023 年起无成交，回测里全是假成交
+  "IF888.CFFEX",
+]
+interval = "1m"
+start = 2023-01-01
+end = "latest"             # 自动取这些合约在数据库里的最早截止日
+
+[cost]
+capital = 10_000_000
+rate = 0.001
+slippage_ticks = 0
+default_pricetick = 0.01
+use_real_priceticks = false
+
+[setting]
+entry_window = 24
+exit_window = 6
+cci_window = 10
+cci_signal = 10
+n_window = 15
+unit_limit = 2
+risk_level = 0.002
+max_notional_ratio = 0.05
+daily_fallback = 1
+
+# python scripts/optimize.py turtle_v50_latest
+[optimization]
+target = "sharpe_ratio"
+population_size = 60
+ngen_size = 20
+
+[optimization.parameters]   # [起始, 结束, 步长]
+entry_window = [20, 40, 2]
+exit_window  = [6, 14, 2]
+cci_window   = [10, 30, 5]
+cci_signal   = [0, 50, 10]
+n_window     = [15, 25, 2]

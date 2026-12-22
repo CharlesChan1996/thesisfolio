@@ -1,0 +1,146 @@
+"""配置读取：config/settings.toml + configs/backtests/*.toml"""
+from __future__ import annotations
+
+import json
+import sys
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+try:
+    import tomllib  # Python 3.11+
+except ModuleNotFoundError:  # pragma: no cover
+    raise SystemExit("需要 Python 3.11+（vn.py 4.x 推荐 3.13）。当前版本：" + sys.version)
+
+
+ROOT: Path = Path(__file__).resolve().parents[1]
+SETTINGS_FILE: Path = ROOT / "config" / "settings.toml"
+BACKTEST_CONFIG_DIR: Path = ROOT / "configs" / "backtests"
+
+
+def _resolve(path: str) -> Path:
+    p = Path(path)
+    return p if p.is_absolute() else (ROOT / p)
+
+
+@dataclass
+class Settings:
+    raw_data_dir: Path
+    data_version: str
+    cache_dir: Path
+    tmp_dir: Path
+    results_dir: Path
+    reference_dir: Path
+    vntrader_dir: Path
+    production_strategies_dir: Path
+    import_suffixes: list[str] = field(default_factory=lambda: ["888", "999"])
+    import_intervals: list[str] = field(default_factory=lambda: ["1m", "1d"])
+    # 并行（0 = 自动，按 CPU 线程数和可用内存决定）
+    import_workers: int = 0
+    load_workers: int = 0
+    opt_workers: int = 0
+    reserve_mem_gb: float = 6.0
+
+    @property
+    def vt_setting_file(self) -> Path:
+        return self.vntrader_dir / "vt_setting.json"
+
+    def vt_setting(self) -> dict:
+        """读取 vn.py 的 vt_setting.json（含数据库账号，不要打印/提交）"""
+        return json.loads(self.vt_setting_file.read_text(encoding="utf-8"))
+
+
+def load_settings() -> Settings:
+    data = tomllib.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+    p = data["paths"]
+    imp = data.get("import", {})
+    perf = data.get("performance", {})
+    s = Settings(
+        raw_data_dir=_resolve(p["raw_data_dir"]),
+        data_version=str(p.get("data_version", "")),
+        cache_dir=_resolve(p["cache_dir"]),
+        tmp_dir=_resolve(p["tmp_dir"]),
+        results_dir=_resolve(p["results_dir"]),
+        reference_dir=_resolve(p["reference_dir"]),
+        vntrader_dir=_resolve(p["vntrader_dir"]),
+        production_strategies_dir=_resolve(p["production_strategies_dir"]),
+        import_suffixes=list(imp.get("suffixes", ["888", "999"])),
+        import_intervals=list(imp.get("intervals", ["1m", "1d"])),
+        import_workers=int(perf.get("import_workers", 0)),
+        load_workers=int(perf.get("load_workers", 0)),
+        opt_workers=int(perf.get("opt_workers", 0)),
+        reserve_mem_gb=float(perf.get("reserve_mem_gb", 6.0)),
+    )
+    for d in (s.cache_dir, s.tmp_dir, s.results_dir):
+        d.mkdir(parents=True, exist_ok=True)
+    return s
+
+
+@dataclass
+class BacktestConfig:
+    name: str
+    description: str
+    strategy: str                       # "strategies.turtle_strategy:TurtleStrategy"
+    vt_symbols: list[str]
+    interval: str
+    start: datetime
+    end: datetime | None                # None = 数据库最新
+    capital: float
+    rate: float
+    slippage_ticks: float               # 滑点 = slippage_ticks * pricetick
+    default_pricetick: float
+    use_real_priceticks: bool
+    setting: dict[str, Any]
+    optimization: dict[str, Any]
+    contract_file: str = ""            # 为空 = reference/index_contract.csv
+    commission: str = "flat"           # flat=统一 rate；reference=等效费率；exact=逐笔交易所费率（需真实价格）
+    data_source: str = "db"            # db=数据库 888；continuous=data/continuous 自建主连（真实价+价差复权）
+    block_limit_fill: bool = False     # 涨跌停封板时不成交（需要 continuous 数据里的涨跌停价）
+    apply_roll_cost: bool = True       # continuous 换月时是否计入跳空修正、手续费和滑点
+    enforce_margin_limit: bool = False # 开仓受组合可用保证金约束
+    source_file: Path | None = None
+    raw: dict[str, Any] = field(default_factory=dict)
+
+
+def _parse_date(value: Any) -> datetime | None:
+    if value in (None, "", "latest"):
+        return None
+    if isinstance(value, datetime):
+        return value
+    if hasattr(value, "year") and not isinstance(value, datetime):  # toml 的 date
+        return datetime(value.year, value.month, value.day)
+    return datetime.fromisoformat(str(value))
+
+
+def load_backtest_config(name_or_path: str | Path) -> BacktestConfig:
+    path = Path(name_or_path)
+    if not path.exists():
+        path = BACKTEST_CONFIG_DIR / (str(name_or_path).removesuffix(".toml") + ".toml")
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+
+    d, c = data["data"], data.get("cost", {})
+    return BacktestConfig(
+        name=data.get("name", path.stem),
+        description=data.get("description", ""),
+        strategy=data["strategy"],
+        vt_symbols=list(d["vt_symbols"]),
+        interval=d.get("interval", "1m"),
+        start=_parse_date(d["start"]),
+        end=_parse_date(d.get("end")),
+        capital=float(c.get("capital", 10_000_000)),
+        rate=float(c.get("rate", 0.0001)),
+        slippage_ticks=float(c.get("slippage_ticks", 0)),
+        default_pricetick=float(c.get("default_pricetick", 0.01)),
+        use_real_priceticks=bool(c.get("use_real_priceticks", False)),
+        setting=dict(data.get("setting", {})),
+        optimization=dict(data.get("optimization", {})),
+        contract_file=str(c.get("contract_file", "")),
+        commission=str(c.get("commission", "flat")),
+        data_source=str(d.get("source", "db")),
+        block_limit_fill=bool(c.get("block_limit_fill", False)),
+        apply_roll_cost=bool(c.get("apply_roll_cost", True)),
+        enforce_margin_limit=bool(c.get("enforce_margin_limit", False)),
+        source_file=path,
+        raw=data,
+    )

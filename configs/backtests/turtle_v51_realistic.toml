@@ -1,0 +1,44 @@
+# v50 策略参数 + 尽量贴近实盘的回测口径（先运行 scripts/build_continuous.py）
+#  - 信号：价差复权价（= 真实价 + adj），与实盘看到的K线形态一致
+#  - 成交/手数/盈亏：当天主力合约的真实价格
+#  - 换月：换月日按旧合约开盘价平仓、新合约开盘价开仓，计手续费和滑点
+#  - 手续费：交易所标准，逐笔区分开仓/平昨/平今、按成交额或按手（2026-12-11 快照，不含期货公司加收）
+#  - 滑点：每笔 1 跳；涨跌停封板时不成交
+
+name = "turtle_v51_realistic"
+description = "v50 参数；真实合约价格成交 + 价差复权信号 + 换月模拟 + 交易所逐笔手续费 + 1 跳滑点 + 封板不成交；无 ZC"
+strategy = "strategies.turtle_strategy:TurtleStrategy"
+
+[data]
+source = "continuous"
+vt_symbols = [
+  "I888.DCE", "J888.DCE", "JM888.DCE", "RB888.SHFE", "HC888.SHFE",
+  "TA888.CZCE", "PP888.DCE", "EB888.DCE",
+  "CF888.CZCE", "RU888.SHFE", "SP888.SHFE",
+  "SM888.CZCE", "AL888.SHFE",
+  "SC888.INE",
+  "IF888.CFFEX",
+]
+interval = "1m"
+start = 2023-01-01
+end = "latest"
+
+[cost]
+capital = 10_000_000
+commission = "exact"
+rate = 0.0
+slippage_ticks = 1
+default_pricetick = 1
+use_real_priceticks = true
+block_limit_fill = true
+
+[setting]
+entry_window = 24
+exit_window = 6
+cci_window = 10
+cci_signal = 10
+n_window = 15
+unit_limit = 2
+risk_level = 0.002
+max_notional_ratio = 0.05
+daily_fallback = 1

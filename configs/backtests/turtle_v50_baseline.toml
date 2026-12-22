@@ -1,0 +1,39 @@
+# 复现 Codex_futures/50 的回测（PostgreSQL 888 主力连续，2023-01-01 ~ 2026-05-16）
+# 期望结果：总收益 -0.77%，Sharpe -0.026，最大回撤 -11.11%，成交 2098 笔
+# 建议在导入新数据【之前】先跑一次，确认环境迁移到 vn.py 4.5 后结果一致。
+
+name = "turtle_v50_baseline"
+description = "v50 基线复现：唐奇安+CCI，16 品种，成本沿用旧设置（万十手续费、无滑点、tick=0.01）"
+strategy = "strategies.turtle_strategy:TurtleStrategy"
+
+[data]
+vt_symbols = [
+  "I888.DCE", "J888.DCE", "JM888.DCE", "RB888.SHFE", "HC888.SHFE",
+  "TA888.CZCE", "PP888.DCE", "EB888.DCE",
+  "CF888.CZCE", "RU888.SHFE", "SP888.SHFE",
+  "SM888.CZCE", "AL888.SHFE",
+  "SC888.INE", "ZC888.CZCE",
+  "IF888.CFFEX",
+]
+interval = "1m"
+start = 2023-01-01
+end   = 2026-05-15T15:00:00   # 截到 5-15 日盘收盘；新数据里多了 5-15 晚上的夜盘（属于 5-18 交易日），旧数据没有
+
+[cost]
+capital = 10_000_000
+rate = 0.001               # 按成交额比例（旧设置，明显偏高，见 docs/HISTORY.md）
+slippage_ticks = 0
+default_pricetick = 0.01
+use_real_priceticks = false
+contract_file = "reference/legacy/index_contract_2022.csv"   # 旧乘数表（RU=5，是错的），仅用于复现
+
+[setting]
+entry_window = 24
+exit_window = 6
+cci_window = 10
+cci_signal = 10
+n_window = 15
+unit_limit = 2
+risk_level = 0.002
+max_notional_ratio = 0.05
+daily_fallback = 0         # 0 = 完全复现旧版日K合成

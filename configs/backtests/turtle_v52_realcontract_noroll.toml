@@ -1,0 +1,40 @@
+# 对照组：与 realcontract_roll 相同，唯一差异是不计换月跳空修正、换月手续费和换月滑点。
+
+name = "turtle_v52_realcontract_noroll"
+description = "v50 参数；真实合约口径；不计换月成本的对照组"
+strategy = "strategies.turtle_strategy:TurtleStrategy"
+
+[data]
+source = "continuous"
+vt_symbols = [
+  "I888.DCE", "J888.DCE", "JM888.DCE", "RB888.SHFE", "HC888.SHFE",
+  "TA888.CZCE", "PP888.DCE", "EB888.DCE",
+  "CF888.CZCE", "RU888.SHFE", "SP888.SHFE",
+  "SM888.CZCE", "AL888.SHFE",
+  "SC888.INE",
+  "IF888.CFFEX",
+]
+interval = "1m"
+start = 2023-01-01
+end = "latest"
+
+[cost]
+capital = 10_000_000
+commission = "exact"
+rate = 0.0
+slippage_ticks = 1
+default_pricetick = 1
+use_real_priceticks = true
+block_limit_fill = true
+apply_roll_cost = false
+
+[setting]
+entry_window = 24
+exit_window = 6
+cci_window = 10
+cci_signal = 10
+n_window = 15
+unit_limit = 2
+risk_level = 0.002
+max_notional_ratio = 0.05
+daily_fallback = 1

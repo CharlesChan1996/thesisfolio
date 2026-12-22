@@ -1,0 +1,10 @@
+{
+  "lastChangelogVersion": "1.10.0",
+  "defaultProvider": "deepseek",
+  "defaultModel": "deepseek-flash",
+  "packages": [
+    "./packages/quantstudio",
+    "./packages/pi-ask-user",
+    "./packages/pi-web-access"
+  ]
+}

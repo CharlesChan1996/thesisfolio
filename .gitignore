@@ -1,0 +1,38 @@
+# runtime data & caches
+data/
+*.parquet
+*.duckdb
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# build outputs
+dist/
+build/
+release/
+*.exe
+*.msi
+*.log
+
+# secrets / private keys (never commit)
+*.pfx
+*.p12
+*.key
+*.dpapi
+.env
+auth.json
+credentials.env
+
+# node / python deps
+node_modules/
+python/
+runtime/
+pi-agent/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

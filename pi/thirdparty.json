@@ -1,0 +1,9 @@
+{
+  "packages": [
+    { "source": "npm:@agegr/pi-ask-user", "version": "0.2.0", "license": "MIT" },
+    { "source": "npm:pi-web-access", "version": "0.49.0", "license": "MIT" }
+  ],
+  "mcp": {
+    "aktools": { "command": "aktools-mcp", "args": [], "package": "aktools==0.1.14" }
+  }
+}

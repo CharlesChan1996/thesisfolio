@@ -1,0 +1,24 @@
+# QuantStudio 便携版全局配置（相对路径 = 相对本目录）
+# 数据库为包内 Parquet（data/bars），由 vnpy_duckdb 只读读取；无需 PostgreSQL。
+
+[paths]
+raw_data_dir  = "data/raw"
+data_version  = "2026-10"
+
+cache_dir     = "data/cache"
+tmp_dir       = "data/tmp"
+results_dir   = "data/results"
+reference_dir = "reference"
+
+vntrader_dir              = ".vntrader"
+production_strategies_dir = ".vntrader/strategies"
+
+[import]
+suffixes  = ["888", "999"]
+intervals = ["1m", "d"]
+
+[performance]
+import_workers = 0
+load_workers   = 0
+opt_workers    = 0
+reserve_mem_gb = 6
