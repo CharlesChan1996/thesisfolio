@@ -41,7 +41,7 @@ The long-term goal: make the trader's *research judgment* — theses, evidence, 
 
 ## Quick start (Windows 10/11 x64)
 
-1. Download `thesisfolio-Setup-0.1.1-x64.exe` from [Releases](../../releases) and install.
+1. Download the Windows installer for the latest version from [Releases](../../releases) and install.
 2. Run **首次运行向导** (first-run wizard): trust the self-signed certificate → enter your DeepSeek API key (optional) → environment self-check.
 3. Run **数据导入向导** (data import wizard): tick markets/symbols (try `RB0, I0, JM0` futures, `600519`, index `000300`, ETF `510300`) → download to Parquet.
 4. Run **启动量化工作台** (launch workbench): starts pi-web in background and opens the browser UI.

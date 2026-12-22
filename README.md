@@ -97,7 +97,7 @@ thesisfolio 想做的，是让这套「判断资产」也能像策略和行情�
 
 ## 快速开始（Windows 10/11 x64）
 
-1. 到 [Releases](../../releases) 下载 `thesisfolio-Setup-0.1.1-x64.exe` 并安装（可改安装目录）。
+1. 到 [Releases](../../releases) 下载对应版本的 Windows 安装包并安装（可改安装目录）。
 2. **首次运行向导**（桌面 `thesisfolio 首次运行向导`）：自动信任自签名证书 → 填 DeepSeek API Key（可跳过，回测与数据功能不受影响）→ 环境自检。
 3. **数据导入向导**（桌面 `thesisfolio 数据导入向导`）：勾选市场/品种（推荐先试 `RB0、I0、JM0` 期货主力连续，或 `600519、000001`、指数 `000300`、ETF `510300`）→ 开始下载 → 全部存成 Parquet。
 4. **启动工作台**（桌面 `thesisfolio 工作台`）：后台启动 pi-web 并自动打开浏览器界面。

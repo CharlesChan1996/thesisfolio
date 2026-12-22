@@ -80,7 +80,6 @@ def build_env() -> dict:
     env = os.environ.copy()
     env["PI_CODING_AGENT_DIR"] = str(ROOT / "pi-agent")
     env["PI_WEB_SKIP_VERSION_CHECK"] = "1"
-    env["QS_ROOT"] = str(ROOT)
     env["QS_PYTHON"] = str(ROOT / "python" / "python.exe")
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
