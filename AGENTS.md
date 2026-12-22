@@ -1,0 +1,78 @@
+# AGENTS.md — thesisfolio 工作台指南
+
+给 coding agent / AI 助手看：先了解边界与数据流，再改代码。项目是面向中国市场的开源 AI 投研工作台：AKShare 免费行情 → Parquet 数据湖（DuckDB / vn.py 可读）+ vn.py 回测 + pi / pi-web 本地 AI 工作台。版本见 `VERSION`。
+
+## 先读
+
+- `README.md`：产品定位、快速开始、FAQ
+- `docs/architecture.md`：组件与数据流
+- `docs/data.md`：Parquet schema、数据源限制、ensure 工作流
+- `docs/roadmap.md` / `docs/research-ledger.md`：v0.2+ 研究账本路线图
+
+## 架构路由（改什么去哪）
+
+| 要改的能力 | 位置 |
+|---|---|
+| AKShare 数据源适配 | `thesisfolio/datacatalog.py` |
+| Parquet 数据湖读写、OHLC 校验、`_overview.json` | `thesisfolio/datalake.py` |
+| 数据需求推断、覆盖检查、manifest | `thesisfolio/dataflow.py` |
+| 数据根目录（`QS_DATA_DIR`） | `thesisfolio/paths.py` |
+| 回测/配置读取 | `thesisfolio/config.py`、`thesisfolio/backtest.py` |
+| 数据导入、更新、`ensure` | `scripts/data_import.py` |
+| 回测入口、数据预检查、`--ensure-data` | `scripts/run_backtest.py` |
+| AI 查询数据入口（JSON/文本） | `scripts/quant_api.py` |
+| pi 工具、面板、skills | `pi/thesisfolio/` |
+| vn.py 只读 Parquet 适配器 | `vnpy_duckdb/` |
+| 示例策略与配置 | `strategies/`、`configs/examples/` |
+| 历史海龟配置（需自带主连数据） | `configs/backtests/legacy/` |
+| Windows 安装包与发布 | `installer/thesisfolio.iss`、`scripts/release.ps1` |
+| 离线测试 | `tests/` |
+
+## 数据工作流（最重要）
+
+- **数据真源是 Parquet**：`data/bars/<interval>/<symbol>_<exchange>.parquet`，索引 `data/bars/_overview.json`。数据根目录默认项目/安装目录下 `data/`，可用 `QS_DATA_DIR` 覆盖；数据湖、缓存、结果、自选都跟随它。
+- **取数只走 `scripts/data_import.py`**（`import` / `update` / `ensure` / `file`）。回测只通过 `vnpy_duckdb` 读本地 Parquet，不直接调用 AKShare。
+- **回测配置的 `[data]` 就是数据需求声明**：`vt_symbols` / `interval` / `start` / `end`。`data_import.py ensure --config <toml>` 检查覆盖：已覆盖跳过、缺失才下载；`--update` 才对已覆盖数据集增量更新。
+- **回测启动前强制检查数据**：缺数据直接退出（exit 2）并打印补齐命令，不静默跳过；`run_backtest.py <config> --ensure-data` 自动补齐后再回测。
+- **复权口径规则**：A股/ETF 的 qfq/hfq 日线必须全量重取并替换，不能增量合并；东财回退新浪时数据为不复权，`adj` 必须为空；`datalake.write_bars` 会拒绝混合不同 `adj` 的合并。
+- **OHLC 校验**：价格必须为正且 high/low 覆盖 open/close；非法行丢弃，全部非法直接报错，不填 0。
+- **分钟线限制**：AKShare 新浪分钟线只返回近期约 1,023 根；要长期积累必须定期 `update` / `ensure --update`。复权分钟线不支持增量更新。
+- **结果可追溯**：回测 `run_meta.json` 记录 `data_manifest` 和 `data_fingerprint`。改数据流程时保留这个行为。
+- **vnpy 配置**：`run_backtest.py` / `optimize.py` / `check_env.py` 会调用 `ensure_vt_setting()` 生成 `.vntrader/vt_setting.json`（`database.name = "duckdb"`），避免 vnpy 回退到用户主目录的个人配置（可能是 PostgreSQL）。`.vntrader/` 不入库。
+
+## 常用命令
+
+```bash
+# 离线测试（只需 duckdb / pandas / pytest）
+python -m pytest tests -q
+python -m compileall -q thesisfolio scripts strategies vnpy_duckdb
+
+# 数据检查/补齐（取数需要 akshare）
+python scripts/data_import.py ensure --config configs/examples/sma_1m.toml
+python scripts/data_import.py ensure --config configs/examples/sma_1m.toml --update
+
+# 回测（需要 vnpy + vnpy_portfoliostrategy）
+python scripts/run_backtest.py configs/examples/sma_1m.toml
+python scripts/run_backtest.py configs/examples/sma_1m.toml --ensure-data
+
+# 环境自检
+python scripts/check_env.py
+```
+
+`configs/backtests/legacy/` 的 46 个海龟配置依赖仓库未包含的主连数据，不要把它们当默认可运行示例。
+
+## AI 工作台约定
+
+- `pi` 扩展是**薄封装**：通过 `scripts/quant_api.py` 的 JSON/文本入口调用 Python，不要在 TypeScript 里重复业务逻辑。
+- pi 包在 `pi/thesisfolio/`，安装包路径为 `pi-agent/packages/thesisfolio`；`pi/settings.template.json` 指向 `./packages/thesisfolio`。
+- 不 fork `pi-web`；右侧面板用 `pi-web/v1/claim-ui` 的 web card，`placement: "panel"`。
+- 改完数据/回测逻辑后，同时更新 `docs/data.md` 和对应测试。
+
+## 开发规则
+
+- 不提交 `data/`、`.vntrader/`、`*.parquet`、`*.pfx`、密钥或用户个人配置。
+- 测试必须离线：用 `monkeypatch` 构造 AKShare 返回的 DataFrame，不依赖网络。
+- 保持单一写入路径：行情只经过 `datalake.write_bars`；回测只读本地数据湖。
+- 保持简洁：新增组件前先判断它是否缩短「观点 → 证据 → 预测 → 结果」；不要引入常驻服务或第二套数据库，除非明确需要。
+- 项目名称统一为 `thesisfolio`，不要再引入旧名；内部 `QS_*` 环境变量暂保留兼容。
+- 需要升版本时同步：`VERSION`、`pyproject.toml`、`thesisfolio/__init__.py`、`pi/thesisfolio/package.json`、`CITATION.cff`、`installer/thesisfolio.iss`、`CHANGELOG.md`。
