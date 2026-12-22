@@ -61,10 +61,10 @@ thesisfolio 想做的，是让这套「判断资产」也能像策略和行情�
 | # | 目标 | v0.1.2 现状 | 目标版本 |
 |---|---|---|---|
 | 1 | **记住你在想什么** | 仅有会话记录 | v0.2.0 研究账本 + 跨会话 context + 会话沉淀（观点/证据/预测/主题页） |
-| 2 | **持续观察市场发生了什么** | 手动/一键更新行情 + 实时报价 + 公开新闻源表 | v0.2.x 定时观察与 inbox；v0.3.x 宏观/天气/事件数据集 |
-| 3 | **主动发现哪些变化会影响你的判断** | — | v0.2.x 规则匹配、到期与阈值提醒；v0.3.x 触发深度研究 |
-| 4 | **自主开展研究，寻找支持证据和反证** | ✅ AI 可自主调用行情工具、AKShare 全接口 MCP、网页搜索、Office 技能 | v0.3.0 deep-research 工作流 + 证据快照 + 主题页 + 图文报告 |
-| 5 | **用未来的市场表现检验过去的判断** | 策略回测已具备 | v0.2.1 到期结算最小闭环；v0.4.0 校准统计 + 复盘反哺知识 |
+| 2 | **持续观察市场发生了什么** | 手动/一键更新行情 + 实时报价 + 公开新闻源表 | v0.3.0 观察引擎；v0.3.2 新闻监听；v0.3.3 推送；v0.5.0 宏观/天气/事件数据 |
+| 3 | **主动发现哪些变化会影响你的判断** | — | v0.3.0 规则匹配与 inbox；v0.3.3 主动推送；v0.4.0 触发深度研究 |
+| 4 | **自主开展研究，寻找支持证据和反证** | ✅ AI 可自主调用行情工具、AKShare 全接口 MCP、网页搜索、Office 技能 | v0.4.0 deep-research 工作流 + 证据快照 + 图文报告；v0.4.1 主题知识编译 |
+| 5 | **用未来的市场表现检验过去的判断** | 策略回测已具备 | v0.2.1 到期结算最小闭环；v0.6.1 校准统计 + 复盘反哺知识 |
 
 > v0.1.2 是「AI 辅助投研执行台」；接下来按 [路线图](docs/roadmap.md) 把会话、研究、观察和验证沉淀为可复用资产。
 
@@ -205,53 +205,38 @@ python scripts/data_wizard.py        # 图形数据导入向导（需 tkinter）
 
 ## 路线图（Roadmap）
 
-### v0.1.2（当前）— 可复现的研究执行台
+版本号从当前基线 **v0.1.2** 之后重新编排，全部使用明确版本号，不使用 `.x` 占位。每个版本都必须有可验收的最小闭环。
 
-数据正确性与复现性补丁；AKShare → Parquet 数据湖、`ensure` 数据工作流、vn.py 回测、pi/pi-web 工作台、行情工具与面板。
+| 版本 | 主题 | 核心交付 | 验收标准 |
+|---|---|---|---|
+| **v0.1.2**（当前基线） | 可复现的研究执行台 | 数据正确性与复现性补丁；Parquet 数据湖；`ensure` 数据工作流；vn.py 回测；pi/pi-web 工作台；行情工具与面板；统一 thesisfolio 命名 | 导入 1m 数据 → 双均线回测可跑通；缺数据回测前报错并可自动补齐 |
+| **v0.2.0** | 研究记忆核心（跨会话起点） | `research/` Markdown 真源（观点/证据/预测/结果/主题页/会话摘要）+ `data/research.db` SQLite FTS5 索引；`scripts/research.py`（`create / revise / list / show / context / ingest-session / due`）；`research-memory` skill；pi `research` 扩展（`thesis_create/update`、`evidence_add`、`prediction_add`、`context_search`）；`/research` 面板；`session_start` / `before_agent_start` 注入旧观点与到期项 | 第二次提出相关问题时，agent 自动引用上次观点、证据、结果，并区分继承/修订/推翻/新增；旧观点只追加版本 |
+| **v0.2.1** | 判断验证最小闭环 | `scripts/verify.py`：到期预测按数据湖行情结算，只使用预测时点之后的数据；写 `outcome`；命中率、按信心/品种/主题的校准统计；周/月复盘 Markdown | 一条观点 → 一个预测 → 到期自动结算 → 生成复盘；前视数据被拒绝 |
+| **v0.3.0** | 主动观察引擎 | `scripts/observe.py --once/--dry-run`：更新数据湖；检查到期日、价格阈值、事件日期、关键词和主题指标；规则命中写 `research/inbox/` 与 `research/observations/`；URL/内容哈希去重、规则冷却、单实例锁与日志 | 手动运行能产出去重后的 inbox 项；同一事件不重复刷屏 |
+| **v0.3.1** | 调度与工作台内提醒 | Windows 任务计划（交易时段每 30 分钟 + 15:35 收盘任务）的 `install_schedule.ps1` / `安装定时任务.cmd`；pi 扩展 `session_start` 提示未读、`before_agent_start` 注入未读摘要、会话打开时轮询 inbox（`session_shutdown` 清理）；`/inbox` 面板（已读/忽略/让 AI 分析） | 不打开工作台时任务照常运行；下次打开自动提示未读，并能进入对应观点/主题 |
+| **v0.3.2** | 新闻监听与规则匹配 | 从 `research_desk/channels.tsv` 只启用少量稳定 RSS 与 AKShare 快讯（第一版不抓 73 个 HTML 页）；采集 `source/url/title/published_at/fetched_at/sha256/片段`；观点、主题页、自选股声明 monitors（关键词/标的/阈值/事件/指标）；只对命中项按需调用 LLM 解读 | 一条相关新闻能命中指定观点或主题并写入 inbox；重复新闻被去重；未命中不通知、不消耗 LLM |
+| **v0.3.3** | 主动推送与每日摘要 | `scripts/notify.py` 可插拔通道：inbox、Windows Toast、通用 Webhook（飞书/钉钉/企业微信）、可选 SMTP；优先级 `info / review / urgent`；仅 `urgent` 弹系统通知；15:35 生成每日跟踪摘要；snooze/已读/静音时段；本地 `config/notify.toml`（不入库） | 关着工作台也能收到高优先级提醒；普通信息只进 inbox；一天不被同一事项多次打扰 |
+| **v0.4.0** | 深度研究与事件研究 | `deep-research` / `event-study` skills：拆解子问题 → 查内部 context → 外部检索（pi-web-access/aktools/数据湖）→ 强制反证与替代解释 → 证据原文快照（URL、抓取时间、sha256）→ 图表与 Markdown/docx/pptx 报告；`ask_user` 确认后生成观点/预测/主题更新 | 研究“美联储历次加息降息影响”可产出证据快照、图表、报告、主题页草稿和待确认观点 |
+| **v0.4.1** | 主题知识编译（LLM wiki） | `scripts/wiki.py`：把证据/研究/复盘编译到 `research/topics/`（传导链、历史案例、监测指标、失效条件、开放问题）；维护 `research/raw/`、`topics/index.md`、`log.md`；证据可溯源；主题页可声明 monitors | 主题页能说明“什么条件下有效/失效”，关键事实可追溯；下次研究直接复用 |
+| **v0.5.0** | 领域数据扩展（宏观/天气/事件） | 数据湖新增 `data/series/`（时间序列）与 `data/events/`（FOMC、经济数据、天气事件），统一 `source/fetched_at/hash` 与 manifest；Provider 契约；按需接 FRED、NOAA/NASA POWER、政府/交易所日历 | 能下载查询一条宏观/天气序列和一份事件日历，来源与版本可追溯 |
+| **v0.5.1** | 场景模板与持续跟踪 | 预置可复用场景配方：美联储利率周期、厄尔尼诺与农产品；包含主题页模板、数据需求、监测规则、报告模板；`observe.py` 持续跟踪天气指标与价格，阈值触发提醒或 deep research | “跟踪今年厄尔尼诺对农产品影响”可从主题初始化 → 持续跟踪 → 触发提醒 → 生成报告走通 |
+| **v0.6.0** | 跨会话知识融合 | Context Builder 完整版：跨会话/跨主题召回旧观点、证据、结果、主题页、历史事件；输出结构化 Research Brief（继承/修订/推翻/新增）；主题页自动更新；可选本地 embedding 与关系表/图谱视图（仅在需要时） | 新问题能被旧资产增强；agent 能说明哪些来自过去、哪些是新结论、哪些存在冲突 |
+| **v0.6.1** | 校准与复盘反哺 | 校准统计按主题/品种/信心分桶；复盘结论、失效条件、有效传导链写回主题页/playbook；资产复用指标（引用旧观点次数、命中率、主题页更新频率） | 每次验证结果进入知识库并影响下一次判断；能看出哪些知识在被验证、哪些被淘汰 |
+| **v0.7.0** | 资产治理与发布 | 稳定 CLI/API 与 schema 版本；数据/知识备份恢复与导出（Markdown/Parquet）；升级迁移；文档、英文 README、Windows 安装包与发布流程完善；可选知识图谱/语义索引插件 | 换机器可完整恢复 `data + research` 资产；升级不丢历史观点和证据 |
+| **v1.0.0** | 稳定研究资产平台 | 核心闭环稳定：记忆 → 观察 → 主动提醒 → 深度研究 → 验证 → 复盘反哺；第三方 Provider/Notifier 插件机制；完整测试与发布 | 新用户按文档能完成“写入观点 → 主动跟踪 → 预测结算 → 复盘复用”的完整闭环 |
 
-### v0.2.0 — 研究记忆核心（跨会话起点）
+### 关键依赖
 
-- `research/` Markdown 真源 + `data/research.db` SQLite FTS5 索引（观点/证据/预测/结果/主题页/会话摘要）
-- `scripts/research.py`：`create / revise / list / show / context / ingest-session / due`
-- `research-memory` skill + pi `research` 扩展：`thesis_create/update`、`evidence_add`、`prediction_add`、`context_search`；`/research` 面板
-- `session_start` / `before_agent_start` 注入到期提醒与相关旧观点；用 `pi-ask-user` 确认观点版本
-- **验收**：第二次问相关问题时，agent 能自动引用上次观点、证据、结果，并明确说明继承/修订/推翻/新增
-
-### v0.2.1 — 判断验证最小闭环
-
-- `scripts/verify.py`：到期预测按数据湖行情结算，只使用预测时点之后的数据
-- `outcome`、命中率、按信心/品种/主题的校准统计；周/月复盘 Markdown
-- **验收**：一条观点 → 一个预测 → 到期自动结算 → 生成复盘；旧观点不被修改
-
-### v0.2.x — 主动观察与提醒
-
-- `scripts/observe.py`：更新数据湖、检查价格阈值/到期日/事件；只接少量稳定新闻与公告源
-- 规则匹配写入 `research/inbox/`，去重与冷却；Windows 任务计划触发，不常驻 Agent
-- `/inbox` 或 `/research` 未读提示；后续可选系统通知
-- **验收**：到期或触发条件满足时，下次打开工作台自动提示，不重复打扰
-
-### v0.3.0 — 深度研究与主题知识（LLM wiki）
-
-- `deep-research` / `event-study` skills：拆解问题 → 查内部 context → 外部检索 → 强制反证/替代解释 → 证据快照（URL + 时间 + sha256）→ 图表与 docx/pptx 报告
-- `scripts/wiki.py`：把研究编译为 `research/topics/` 主题页（传导链、历史案例、监测指标、失效条件），带 index/log 与证据校验
-- **验收**：研究“美联储历次加息降息影响”可直接产出一页主题知识 + 图文报告 + 下次可复用的监测规则
-
-### v0.3.x — 领域数据与持续跟踪
-
-- 数据湖扩展 `series`（宏观/天气时间序列）与 `events`（FOMC、经济数据发布、天气事件），同样带 source/fetched_at/hash
-- 可选接入官方公开数据：FRED、NOAA/NASA POWER、交易所与政府日历；按需 provider，不设默认重型依赖
-- 典型场景：厄尔尼诺对农产品的影响 → 天气指标 + 价格跟踪 + 主题页 + 阈值提醒/深度研究
-- **验收**：用户能持续跟踪一个历史事件或天气主题，数据和提醒都可追溯
-
-### v0.4.0 — 知识融合与资产化
-
-- 完整 context builder：跨会话、跨主题的“举一反三”；输出继承/修订/推翻/新增的结构化融合观点
-- 主题页自动更新、复盘结论反写 playbook、校准统计按主题/品种/信心分桶
-- 可选：语义检索（本地 embedding）与关系表/图谱视图；仅在 FTS 与结构化过滤不够时引入
-- **不预先引入**：图数据库、向量数据库、常驻 Agent、第二套 UI、实盘交易
+```text
+v0.2.0 研究账本/context
+   ├── v0.2.1 验证闭环
+   ├── v0.3.0 观察引擎 → v0.3.1 调度/工作台提醒 → v0.3.2 新闻监听/规则 → v0.3.3 主动推送/日报
+   ├── v0.4.0 深度研究/事件研究 → v0.4.1 主题知识编译 → v0.5.1 场景模板
+   └── v0.6.0 跨会话知识融合 → v0.6.1 校准反哺 → v0.7.0 治理/发布 → v1.0.0 稳定版
+v0.5.0 领域数据 → v0.5.1 场景模板
+```
 
 详见 [docs/roadmap.md](docs/roadmap.md) 与 [docs/research-ledger.md](docs/research-ledger.md)。
-
 
 ---
 
@@ -282,7 +267,7 @@ A: 不支持。本项目仅用于研究与回测，不含实盘下单/券商接�
 A: v0.1.1 安装包是 Windows 10/11 x64（Inno Setup 单 exe，自签名）；核心 Python 代码与数据脚本在 macOS/Linux 也可源码运行（需自行安装依赖与 pi-web）。
 
 **Q: 五件事（记住想法 / 持续观察 / 影响判断 / 自主研究 / 未来验证）现在都能用吗？**
-A: v0.1.2 已具备"自主调用工具开展研究"（第 4 件）以及数据、回测、AI 工作台；接下来按 v0.2.0 研究记忆、v0.2.1 判断验证、v0.2.x 主动观察、v0.3 深度研究与主题知识、v0.4 知识融合逐步补齐，设计见 [docs/roadmap.md](docs/roadmap.md) 与 [docs/research-ledger.md](docs/research-ledger.md)。
+A: v0.1.2 已具备"自主调用工具开展研究"（第 4 件）以及数据、回测、AI 工作台；接下来按 v0.2.0 研究记忆、v0.2.1 判断验证、v0.3.0 观察引擎、v0.3.1 调度与工作台提醒、v0.3.2 新闻监听、v0.3.3 主动推送、v0.4.0 深度研究、v0.4.1 主题知识、v0.5.0 领域数据、v0.5.1 场景模板、v0.6.0 知识融合、v0.6.1 校准反哺逐步补齐，设计见 [docs/roadmap.md](docs/roadmap.md) 与 [docs/research-ledger.md](docs/research-ledger.md)。
 
 **Q: 行情数据怎么更新？**
 A: 双击 `更新数据.cmd`，或运行 `python/python.exe -X utf8 scripts/data_import.py update`；也可在 pi-web 里输入 `/data` 面板一键更新。

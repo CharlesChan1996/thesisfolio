@@ -21,8 +21,8 @@
 ```text
 data/
 ├── bars/                 行情 OHLCV Parquet（已有）
-├── series/               宏观/天气等时间序列 Parquet（v0.3.x）
-├── events/               FOMC、经济数据发布、天气事件（v0.3.x）
+├── series/               宏观/天气等时间序列 Parquet（v0.5.0）
+├── events/               FOMC、经济数据发布、天气事件（v0.5.0）
 └── research.db           SQLite FTS5 索引 + 关系表 + 校准统计（可重建）
 
 research/                 Markdown 为真源，人可读、git 可版本化、Obsidian 友好
@@ -82,17 +82,20 @@ research/                 Markdown 为真源，人可读、git 可版本化、Ob
 3. 用 `pi-ask-user` 确认；
 4. 写入 Markdown（旧版本只追加）+ 更新 SQLite 索引 + 记录原 session 引用。
 
-## 主动观察与验证闭环
+## 主动观察、提醒与验证闭环
 
-- `scripts/observe.py`（v0.2.x）：更新数据湖；检查价格阈值、到期日、事件日期、少量新闻源；规则命中写入 `research/inbox/`；Windows 任务计划触发，不常驻 Agent。
+- `scripts/observe.py`（v0.3.0）：更新数据湖；检查价格阈值、到期日、事件日期、关键词和主题指标；规则命中写入 `research/inbox/` 与 `research/observations/`；URL/内容哈希去重、规则冷却、单实例锁。
+- 调度与工作台提醒（v0.3.1）：Windows 任务计划（交易时段每 30 分钟 + 15:35 收盘任务）触发；pi 扩展在 `session_start` 提示未读、`before_agent_start` 注入未读摘要，`/inbox` 面板查看与处理。
+- 新闻监听与规则匹配（v0.3.2）：只启用稳定 RSS 与 AKShare 快讯；观点/主题页/自选声明 monitors；只对命中项按需调用 LLM 生成简短影响解读。
+- 主动推送（v0.3.3）：`scripts/notify.py` 支持 inbox / Windows Toast / 通用 Webhook / 可选 SMTP；只对 urgent 弹系统通知，15:35 生成每日跟踪摘要，支持 snooze、已读、静音时段。
 - `scripts/verify.py`（v0.2.1）：到期预测只读预测时点之后的数据湖数据结算；生成 outcome、校准统计、周/月复盘。
-- `scripts/wiki.py`（v0.3.0）：deep-research 产出的证据/图表编译进 `research/topics/`；校验事实可追溯到 raw/证据；复盘结论反写主题页。
+- `scripts/wiki.py`（v0.4.1）：deep-research 产出的证据/图表编译进 `research/topics/`；校验事实可追溯到 raw/证据；复盘结论反写主题页（v0.6.1 完整反哺）。
 
 ## 场景映射
 
-- **历史事件研究**（如美联储加息降息）：`event-study` + 深度研究 → 主题页 `fed-rate-cycle.md` + 证据快照 + 报告 + 监测规则。
-- **厄尔尼诺与农产品**：`series`/`events` 数据 + 主题页传导链 + 定期 observe → 阈值提醒或触发 deep research。
-- **新想法融合旧观点**：context builder 先召回旧 thesis/outcome/topic，再回测或深度研究；新结论写回主题页与新版本观点。
+- **历史事件研究**（如美联储加息降息）：v0.4.0 `event-study` + 深度研究 → 主题页 `fed-rate-cycle.md` + 证据快照 + 报告 + 监测规则（v0.4.1 编译）。
+- **厄尔尼诺与农产品**：v0.5.0 `series`/`events` 数据 + v0.5.1 场景模板（主题页传导链、监测规则、报告模板）+ 定期 observe → 阈值提醒或触发 deep research。
+- **新想法融合旧观点**：v0.6.0 context builder 先召回旧 thesis/outcome/topic，再回测或深度研究；新结论写回主题页与新版本观点，v0.6.1 校准反哺。
 
 ## 原则
 
