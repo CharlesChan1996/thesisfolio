@@ -1,0 +1,43 @@
+[project]
+name = "thesisfolio"
+version = "0.1.1"
+description = "Open-source AI investment research workbench for Chinese markets: AKShare -> Parquet data lake (DuckDB / vn.py), vn.py backtesting framework, pi + pi-web AI workspace."
+readme = { file = "README.md", content-type = "text/markdown" }
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+keywords = [
+  "quant", "quantitative-research", "investment-research", "backtesting", "futures",
+  "a-share", "akshare", "parquet", "duckdb", "vnpy", "ai-agent", "pi-agent", "pi-web",
+  "research-memory", "llm", "chinese-markets", "financial-data",
+]
+classifiers = [
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: Microsoft :: Windows",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Office/Business :: Financial :: Investment",
+  "Topic :: Scientific/Engineering :: Information Analysis",
+]
+dependencies = [
+  "duckdb>=1.1",
+  "pandas>=2.2",
+  "numpy>=1.26",
+  "akshare>=1.20",
+  "requests>=2.31",
+]
+
+[project.urls]
+Homepage = "https://charleschan1996.github.io/thesisfolio/"
+Repository = "https://github.com/CharlesChan1996/thesisfolio"
+Issues = "https://github.com/CharlesChan1996/thesisfolio/issues"
+Changelog = "https://github.com/CharlesChan1996/thesisfolio/blob/main/CHANGELOG.md"
+"Research Ledger" = "https://github.com/CharlesChan1996/thesisfolio/blob/main/docs/research-ledger.md"
+
+[project.optional-dependencies]
+office = ["python-docx", "python-pptx", "openpyxl", "xlsxwriter", "markitdown", "matplotlib"]
+backtest = ["vnpy>=4.5", "vnpy_portfoliostrategy>=1.3", "ta-lib", "plotly", "psutil"]
+full = ["vnpy>=4.5", "vnpy_portfoliostrategy>=1.3", "ta-lib", "plotly", "psutil",
+        "python-docx", "python-pptx", "openpyxl", "xlsxwriter", "markitdown", "matplotlib", "aktools"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

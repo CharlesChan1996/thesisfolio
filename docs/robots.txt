@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://charleschan1996.github.io/thesisfolio/sitemap.xml

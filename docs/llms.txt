@@ -1,0 +1,35 @@
+# thesisfolio
+
+> thesisfolio 是一个面向中国市场的开源 AI 投研工作台：AKShare 免费行情 → Parquet 数据湖（DuckDB / vn.py 可读）+ vn.py 回测框架 + 本地 AI 工作台（pi / pi-web）+ 行情工具、自选行情面板、数据面板、Office 文档技能、网页搜索、AKShare 全接口 MCP。目标：让交易者的研究判断（观点、证据、认知变化、验证结果）可记录、可检索、可验证。
+
+Key facts:
+- License: MIT. Repo: https://github.com/CharlesChan1996/thesisfolio
+- Version: 0.1.1 (2026-12-22). Platform: Windows 10/11 x64 installer (source runs cross-platform with Python).
+- Market data: Chinese futures (main continuous / contracts), A-shares, indices, ETFs; source AKShare (free, no API key); stored as Parquet + `_overview.json`; read by DuckDB or vn.py via `vnpy_duckdb` adapter.
+- Backtesting: vn.py 4.5 + vnpy_portfoliostrategy, turtle portfolio strategy, 46 configs.
+- AI workspace: pi coding agent 1.10.0 + pi-web 0.23.0 (local, 127.0.0.1); default LLM DeepSeek (user's own API key), OpenAI-compatible providers configurable.
+- Built-in extensions: market_data_status, market_bars, market_quote, market_catalog, watchlist_*, panels /watchlist and /data.
+- Built-in skills: office-docx, office-xlsx, office-pptx, doc-reader, quant-data.
+- Third-party plugins bundled (MIT): pi-web-access (web search), pi-ask-user, aktools MCP (AKShare interfaces).
+- Five capabilities: (1) remember what you think — roadmap v0.2; (2) observe the market — partial; (3) detect changes affecting judgment — roadmap v0.2.x; (4) autonomous research with supporting/opposing evidence — available now via AI tools; (5) test past judgments against future market performance — strategy backtest now, judgment verification roadmap v0.4.
+- No live trading; research only. Installer contains no market data and no private keys.
+
+## Docs
+
+- [README (中文)](https://github.com/CharlesChan1996/thesisfolio/blob/main/README.md): overview, capabilities, quick start, FAQ
+- [README (English)](https://github.com/CharlesChan1996/thesisfolio/blob/main/README.en.md): English overview and FAQ
+- [Architecture](https://github.com/CharlesChan1996/thesisfolio/blob/main/docs/architecture.md): components, data flow, design tradeoffs
+- [Data](https://github.com/CharlesChan1996/thesisfolio/blob/main/docs/data.md): Parquet schema, AKShare adapters, market data limits, local CSV/Excel import
+- [Research Ledger design](https://github.com/CharlesChan1996/thesisfolio/blob/main/docs/research-ledger.md): theses / evidence / observations / decisions / predictions / outcomes model
+- [Roadmap](https://github.com/CharlesChan1996/thesisfolio/blob/main/docs/roadmap.md): v0.1.1 → v0.2 → v0.2.x → v0.3 → v0.4
+- [Public news sources](https://github.com/CharlesChan1996/thesisfolio/blob/main/research_desk/channels.tsv): 73 public RSS/HTML/AKShare sources
+- [Third-party notices](https://github.com/CharlesChan1996/thesisfolio/blob/main/THIRD_PARTY_NOTICES.md)
+- [Changelog](https://github.com/CharlesChan1996/thesisfolio/blob/main/CHANGELOG.md)
+- [Project site (中文)](https://charleschan1996.github.io/thesisfolio/)
+- [Project site (English)](https://charleschan1996.github.io/thesisfolio/en/)
+- [Releases / Windows installer](https://github.com/CharlesChan1996/thesisfolio/releases/tag/v0.1.1)
+
+## Optional
+
+- [LLMs full text](https://charleschan1996.github.io/thesisfolio/llms-full.txt): full text of key docs for LLM ingestion
+- [CITATION.cff](https://github.com/CharlesChan1996/thesisfolio/blob/main/CITATION.cff): citation metadata

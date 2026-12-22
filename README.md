@@ -7,9 +7,37 @@
 ![Version](https://img.shields.io/badge/version-0.1.1-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey)
 
+🌐 项目主页（含中文/English 介绍与 FAQ）：<https://charleschan1996.github.io/thesisfolio/> ·
+English: [README.en.md](README.en.md) · AI 索引: [llms.txt](llms.txt)
+
 **English TL;DR** — thesisfolio is an open-source, AI-augmented investment research workbench for Chinese markets. v0.1.1 ships a free-data (AKShare) Parquet data lake with a Tkinter import wizard, a vn.py-based backtesting framework, and a local AI workspace (pi + pi-web) with data tools, watchlist/data panels, office-document skills and web search. Roadmap: a structured research ledger (theses, evidence, decisions, predictions, outcomes) that turns a trader's judgment into an accumulating, verifiable asset.
 
+
 ---
+
+## 一句话认识 thesisfolio
+
+**thesisfolio 是一个面向中国市场的开源 AI 投研工作台**：用免费数据源 AKShare 把期货 / A股 / 指数 / ETF 行情下载成 **Parquet 数据湖**（DuckDB / vn.py 直接读），内置 **vn.py 回测框架**，并集成 **pi + pi-web** 的本地 AI 助手（行情工具、自选行情面板、数据面板、Office 文档技能、网页搜索、AKShare 全接口 MCP），最终目标是让交易者的**研究判断**（观点、证据、认知变化、验证结果）也能像策略代码和行情一样被记录、检索和检验。
+
+**关键词**：AI 投研工作台 · 量化回测框架 · 期货行情数据 · A股数据下载 · AKShare · Parquet 数据湖 · DuckDB · vn.py (VeighNa) · pi coding agent · pi-web · 本地 AI 助手 · 研究记忆 · 投资研究笔记 · 开源量化平台
+
+### 适合谁 / 不适合谁
+
+| 适合 | 不适合 |
+|---|---|
+| 想免费拿到期货/A股/指数/ETF 行情并落成 Parquet，做量化研究或回测的个人 | 需要实盘下单、高频交易、券商柜台接入的用户 |
+| 用 vn.py 写策略、想要开箱即用的数据与 AI 辅助研究的人 | 需要商业级行情（Level-2、逐笔、付费基本面数据库）的机构 |
+| 想让 AI（大模型）帮自己查行情、写研究报告、做 Word/Excel/PPT 的人 | 需要多用户 SaaS / 云端服务的人 |
+
+### 和常见工具的区别
+
+| 工具 | 侧重 | thesisfolio 的差异 |
+|---|---|---|
+| vn.py (VeighNa) | 交易与回测框架（需自备数据库） | 内置 AKShare→Parquet 数据湖与数据导入向导，保留 vn.py 回测能力 |
+| Backtrader / Qlib | 策略回测 / 机器学习 | 增加 AI 工作台、自选面板、Office 技能、公开新闻源表 |
+| 传统行情终端 | 看行情 + 手动下单 | 开源、可编程，判断与证据可沉淀为研究资产（路线图） |
+| 纯 AI 编程助手（pi / Claude Code 等） | 通用编程 | 内置金融数据工具、AKShare 全接口 MCP、中文投研技能 |
+
 
 ## 为什么做这个
 
@@ -172,6 +200,44 @@ python scripts/data_wizard.py        # 图形数据导入向导（需 tkinter）
 - **v0.4 判断验证**：预测 → 到期按行情自动结算 → 校准统计（按信心/品种/类型）→ 周/月复盘
 
 详见 [docs/roadmap.md](docs/roadmap.md) 与 [docs/research-ledger.md](docs/research-ledger.md)。
+
+
+---
+
+## 常见问题（FAQ）
+
+**Q: thesisfolio 是什么？**
+A: 面向中国市场的开源 AI 辅助投研工作台：AKShare 免费行情 → Parquet 数据湖（DuckDB / vn.py 可读）+ vn.py 回测框架 + 本地 AI 工作台（pi / pi-web）+ 行情工具、自选面板、Office 技能、网页搜索与 AKShare 全接口 MCP。
+
+**Q: 完全免费开源吗？需要付费数据吗？**
+A: 代码 MIT 开源，行情来自 AKShare（免费、免 API Key）。AI 对话需要你自己的大模型 API Key（默认 DeepSeek，可换其它兼容提供商），不配置 Key 也能用数据下载、数据湖、回测和自检。
+
+**Q: 支持哪些市场和数据？**
+A: 期货（主力连续 / 具体合约，日线全历史 + 近期分钟线）、A股（日线全历史前/后复权 + 近期分钟）、指数（日线）、ETF（日线）；也支持导入本地 CSV/Excel 成 Parquet。
+
+**Q: 数据存在哪里？可以用什么读？**
+A: 全部存为 Parquet：`data/bars/<interval>/<symbol>_<exchange>.parquet`，索引 `data/bars/_overview.json`；可用 DuckDB、pandas、`quantstudio.datalake`，或在 vn.py 中通过 `vnpy_duckdb` 适配器读取（`database.name="duckdb"`）。
+
+**Q: 和 vn.py 是什么关系？**
+A: 回测引擎直接基于 vn.py 4.5 的 `vnpy_portfoliostrategy`，并新增 `vnpy_duckdb` 只读数据库适配器；策略（如 `strategies/turtle_strategy.py`）和 46 个配置与原 vn.py 工作流兼容。
+
+**Q: AI 部分用的什么模型？必须用 DeepSeek 吗？**
+A: 默认 DeepSeek（`models-store.json` 配置），pi 支持自定义提供商（OpenAI 兼容等）；只需提供自己的 API Key。
+
+**Q: 支持实盘交易吗？**
+A: 不支持。本项目仅用于研究与回测，不含实盘下单/券商接口。
+
+**Q: 只有 Windows 吗？**
+A: v0.1.1 安装包是 Windows 10/11 x64（Inno Setup 单 exe，自签名）；核心 Python 代码与数据脚本在 macOS/Linux 也可源码运行（需自行安装依赖与 pi-web）。
+
+**Q: 五件事（记住想法 / 持续观察 / 影响判断 / 自主研究 / 未来验证）现在都能用吗？**
+A: v0.1.1 已具备"自主调用工具开展研究"（第 4 件）以及数据、回测、AI 工作台；研究记忆（1）、持续观察（2）、影响检测（3）、判断验证（5）在 v0.2 – v0.4 路线图中，设计见 [docs/research-ledger.md](docs/research-ledger.md)。
+
+**Q: 行情数据怎么更新？**
+A: 双击 `更新数据.cmd`，或运行 `python/python.exe -X utf8 scripts/data_import.py update`；也可在 pi-web 里输入 `/data` 面板一键更新。
+
+**Q: 数据能商用/再分发吗？**
+A: 数据来自 AKShare 及其公开数据源（东财、新浪等），版权归原数据方，本项目不附带任何行情数据；使用请遵守数据源条款。代码为 MIT，可商用。
 
 ---
 

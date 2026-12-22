@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use thesisfolio in research or projects, please cite it as below."
+title: "thesisfolio: an open-source AI investment research workbench for Chinese markets"
+abstract: "thesisfolio downloads free Chinese market data (futures, A-shares, indices, ETFs) from AKShare into a Parquet data lake readable by DuckDB and vn.py, ships a vn.py-based backtesting framework, and integrates a local AI workspace (pi + pi-web) with market-data tools, watchlist/data panels, office-document skills, web search and an AKShare-all-interfaces MCP server. Its roadmap adds a structured research ledger for theses, evidence, decisions, predictions and outcomes."
+type: software
+authors:
+  - family-names: "CharlesChan1996"
+    alias: "thesisfolio contributors"
+version: 0.1.1
+date-released: "2026-12-22"
+license: MIT
+repository-code: "https://github.com/CharlesChan1996/thesisfolio"
+url: "https://github.com/CharlesChan1996/thesisfolio"
+keywords:
+  - quantitative research
+  - investment research
+  - backtesting
+  - Chinese futures
+  - A-shares
+  - AKShare
+  - Parquet
+  - DuckDB
+  - vn.py
+  - AI agent
+  - pi-web
+  - research memory

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>thesisfolio — Open-source AI investment research workbench for Chinese markets (AKShare, Parquet, vn.py, pi-web)</title>
+<meta name="description" content="thesisfolio: open-source AI investment research workbench for Chinese markets. Free AKShare data -&gt; Parquet data lake (DuckDB, vn.py), vn.py backtesting, local pi/pi-web AI workspace, Office skills, web search. MIT.">
+<meta name="keywords" content="thesisfolio,AI 投研工作台,量化回测,AKShare,Parquet,DuckDB,vn.py,VeighNa,期货行情数据,A股数据,回测框架,AI investment research workbench,quant backtesting,Chinese futures data,pi-web,research memory">
+<meta name="author" content="CharlesChan1996">
+<link rel="canonical" href="https://charleschan1996.github.io/thesisfolio/en/">
+<link rel="alternate" hreflang="zh-CN" href="https://charleschan1996.github.io/thesisfolio/">
+<link rel="alternate" hreflang="en" href="https://charleschan1996.github.io/thesisfolio/en/">
+<link rel="alternate" hreflang="x-default" href="https://charleschan1996.github.io/thesisfolio/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="thesisfolio">
+<meta property="og:title" content="thesisfolio — Open-source AI investment research workbench">
+<meta property="og:description" content="thesisfolio: open-source AI investment research workbench for Chinese markets. Free AKShare data -&gt; Parquet data lake (DuckDB, vn.py), vn.py backtesting, local pi/pi-web AI workspace, Office skills, web search. MIT.">
+<meta property="og:url" content="https://charleschan1996.github.io/thesisfolio/en/">
+<meta property="og:image" content="https://charleschan1996.github.io/thesisfolio/assets/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="thesisfolio">
+<meta name="twitter:description" content="thesisfolio: open-source AI investment research workbench for Chinese markets. Free AKShare data -&gt; Parquet data lake (DuckDB, vn.py), vn.py backtesting, local pi/pi-web AI workspace, Office skills, web search. MIT.">
+<meta name="twitter:image" content="https://charleschan1996.github.io/thesisfolio/assets/og.png">
+<style>
+:root{--bg:#0b1220;--panel:#101b30;--border:#22314f;--text:#e6edf7;--muted:#9fb0c9;--accent:#5b9bff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:980px;margin:0 auto;padding:0 22px}
+header.hero{padding:64px 0 36px;background:radial-gradient(1200px 400px at 20% -10%,#17305e,transparent),linear-gradient(#0c1528,#0b1220)}
+.hero h1{font-size:44px;margin:0 0 8px;letter-spacing:-.5px}.hero p.lead{font-size:20px;color:#c7d6ef;margin:12px 0}
+.tag{display:inline-block;padding:2px 10px;border:1px solid var(--border);border-radius:999px;color:var(--muted);font-size:13px;margin:0 6px 6px 0}
+nav a{margin-right:14px;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin:18px 0}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px 18px}
+.card h3{margin:0 0 6px;font-size:16px}.card p{margin:0;color:var(--muted);font-size:14px}
+h2{margin:38px 0 10px;font-size:26px}h3{font-size:18px}
+table{width:100%;border-collapse:collapse;margin:12px 0;font-size:14px}
+th,td{border-bottom:1px solid var(--border);padding:8px 10px;text-align:left;vertical-align:top}
+th{color:var(--muted);font-weight:600}
+pre{background:#0a1120;border:1px solid var(--border);border-radius:10px;padding:12px 14px;overflow:auto;font-size:13px;color:#cfe0ff}
+code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}
+.btn{display:inline-block;background:var(--accent);color:#fff;border-radius:10px;padding:10px 18px;font-weight:600;margin:6px 8px 6px 0}
+.btn.alt{background:transparent;border:1px solid var(--border);color:var(--text)}
+details{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin:8px 0}
+summary{cursor:pointer;font-weight:600}
+footer{margin:50px 0 30px;color:var(--muted);font-size:13px;border-top:1px solid var(--border);padding-top:18px}
+</style>
+<script type="application/ld+json">[{"@context": "https://schema.org", "@type": "SoftwareSourceCode", "name": "thesisfolio", "alternateName": ["thesisfolio AI 投研工作台", "QuantStudio"], "description": "Open-source AI investment research workbench for Chinese markets: AKShare -> Parquet data lake (DuckDB/vn.py), vn.py backtesting framework, pi + pi-web AI workspace.", "version": "0.1.1", "license": "https://opensource.org/licenses/MIT", "codeRepository": "https://github.com/CharlesChan1996/thesisfolio", "url": "https://charleschan1996.github.io/thesisfolio/en/", "programmingLanguage": ["Python", "TypeScript"], "operatingSystem": "Windows 10/11 x64 (source: cross-platform)", "applicationCategory": "FinanceApplication", "keywords": "quant, backtesting, futures, A-shares, AKShare, Parquet, DuckDB, vn.py, AI agent, pi-web, research memory", "author": {"@type": "Person", "name": "CharlesChan1996", "url": "https://github.com/CharlesChan1996"}, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "softwareRequirements": "Windows 10/11 x64; optional DeepSeek API key for AI chat"}, {"@context": "https://schema.org", "@type": "FAQPage", "inLanguage": "en", "mainEntity": [{"@type": "Question", "name": "What is thesisfolio?", "acceptedAnswer": {"@type": "Answer", "text": "thesisfolio is an open-source, AI-augmented investment research workbench for Chinese markets. It downloads free market data (futures, A-shares, indices, ETFs) from AKShare into a Parquet data lake readable by DuckDB and vn.py, ships a vn.py-based backtesting framework, and integrates a local AI workspace (pi + pi-web) with market-data tools, watchlist/data panels, Office document skills, web search and an AKShare MCP server."}}, {"@type": "Question", "name": "Is it free and open source?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, MIT licensed. Market data comes from AKShare (free, no API key). AI chat needs your own LLM API key (DeepSeek by default, other OpenAI-compatible providers configurable); data download, data lake, backtest and environment checks work without a key."}}, {"@type": "Question", "name": "Which markets are supported?", "acceptedAnswer": {"@type": "Answer", "text": "Chinese futures (main continuous and specific contracts, full daily history plus recent minute bars), A-shares (full daily history, adjusted; recent minute bars), indices (daily), ETFs (daily); local CSV/Excel import to Parquet is also supported."}}, {"@type": "Question", "name": "Where is data stored and how to read it?", "acceptedAnswer": {"@type": "Answer", "text": "As Parquet under data/bars/<interval>/<symbol>_<exchange>.parquet with data/bars/_overview.json index; read with DuckDB, pandas, quantstudio.datalake, or in vn.py via the vnpy_duckdb adapter (database.name=\"duckdb\")."}}, {"@type": "Question", "name": "How does it relate to vn.py?", "acceptedAnswer": {"@type": "Answer", "text": "Backtesting is built on vn.py 4.5 vnpy_portfoliostrategy, plus a new vnpy_duckdb read-only database adapter; strategies and 46 configs follow the vn.py workflow."}}, {"@type": "Question", "name": "Does it support live trading?", "acceptedAnswer": {"@type": "Answer", "text": "No. It is for research and backtesting only — no live order routing or broker integration."}}, {"@type": "Question", "name": "Are the five capabilities all usable now?", "acceptedAnswer": {"@type": "Answer", "text": "v0.1.1 covers autonomous tool-using research (#4) plus data, backtesting and the AI workspace. Research memory (#1), continuous observation (#2), impact detection (#3) and judgment verification (#5) are on the v0.2–v0.4 roadmap."}}, {"@type": "Question", "name": "Does it run on macOS / Linux?", "acceptedAnswer": {"@type": "Answer", "text": "The v0.1.1 installer targets Windows 10/11 x64; core Python scripts can run from source on macOS/Linux (install dependencies and pi-web yourself)."}}]}, {"@context": "https://schema.org", "@type": "HowTo", "name": "thesisfolio quick start", "inLanguage": "en", "totalTime": "PT10M", "step": [{"@type": "HowToStep", "name": "Install", "text": "Download QuantStudio-Setup-0.1.1-x64.exe from GitHub Releases and run the installer."}, {"@type": "HowToStep", "name": "First-run wizard", "text": "Run 首次运行向导: trust the self-signed certificate, enter your DeepSeek API key (optional), run the self-check."}, {"@type": "HowToStep", "name": "Data import wizard", "text": "Run 数据导入向导: pick a market (futures/A-shares/indices/ETFs), tick symbols, dates and interval, download to the Parquet data lake."}, {"@type": "HowToStep", "name": "Launch workbench", "text": "Run 启动量化工作台: starts pi-web in the background and opens the browser UI with market tools, watchlist panel, Office skills and web search."}]}, {"@context": "https://schema.org", "@type": "WebSite", "name": "thesisfolio", "url": "https://charleschan1996.github.io/thesisfolio", "inLanguage": ["zh-CN", "en"]}]</script>
+</head>
+<body>
+<header class="hero"><div class="wrap">
+<nav><a href="https://charleschan1996.github.io/thesisfolio/">中文</a><a href="/en/">English</a><a href="https://github.com/CharlesChan1996/thesisfolio">GitHub</a><a href="https://github.com/CharlesChan1996/thesisfolio/releases/tag/v0.1.1">Release v0.1.1</a></nav>
+<span class="tag">Open Source · MIT</span><span class="tag">Windows 10/11 x64</span><span class="tag">v0.1.1</span>
+<h1>thesisfolio</h1>
+<p class="lead">Turn a trader's research judgment into an accumulating, verifiable asset.<br>Data lake · Backtesting · AI research workbench — Chinese futures / A-shares / indices / ETFs.</p>
+<a class="btn" href="https://github.com/CharlesChan1996/thesisfolio/releases/tag/v0.1.1">Download installer (v0.1.1)</a><a class="btn alt" href="https://github.com/CharlesChan1996/thesisfolio">View source on GitHub</a>
+</div></header>
+<main class="wrap">
+<h2>What is thesisfolio?</h2>
+<p><strong>thesisfolio</strong> is an open-source, AI-augmented investment research workbench for Chinese markets. It downloads free market data (futures, A-shares, indices, ETFs) from <strong>AKShare</strong> into a <strong>Parquet data lake</strong> readable by DuckDB and vn.py, ships a <strong>vn.py-based backtesting framework</strong>, and integrates a local AI workspace (<strong>pi + pi-web</strong>) with market-data tools, a live watchlist panel, a data-lake panel, Office document skills (Word/Excel/PowerPoint), web search and an AKShare MCP server.</p>
+<div class="grid">
+<div class="card"><h3>Parquet + DuckDB data lake</h3><p>Futures main-continuous/contracts, A-shares, indices, ETFs; unified schema; vnpy_duckdb adapter for vn.py.</p></div>
+<div class="card"><h3>Free data import wizard</h3><p>AKShare (no API key), GUI wizard + CLI, incremental update, local CSV/Excel import.</p></div>
+<div class="card"><h3>vn.py backtesting</h3><p>vn.py 4.5 + vnpy_portfoliostrategy, turtle strategy, 46 configs, roll costs, exact fees, limit-lock no-fill.</p></div>
+<div class="card"><h3>Local AI workspace</h3><p>pi + pi-web: market tools, /watchlist panel, /data panel, Office skills, pi-web-access search, aktools MCP.</p></div>
+</div>
+<h2>Five capabilities</h2>
+<table><tr><th>#</th><th>Capability</th><th>Status in v0.1.1</th></tr>
+<tr><td>1</td><td>Remember what you're thinking</td><td>Roadmap v0.2 Research Ledger</td></tr>
+<tr><td>2</td><td>Continuously observe the market</td><td>Partial: data update, quotes, public news-source table</td></tr>
+<tr><td>3</td><td>Detect changes affecting your judgment</td><td>Roadmap v0.2.x</td></tr>
+<tr><td>4</td><td>Research autonomously, find supporting &amp; opposing evidence</td><td>✅ Available via AI tools + search + MCP</td></tr>
+<tr><td>5</td><td>Test past judgments with future market performance</td><td>Strategy backtest now; judgment verification roadmap v0.4</td></tr></table>
+<h2>Quick start</h2>
+<ol><li>Download <code>QuantStudio-Setup-0.1.1-x64.exe</code> from <a href="https://github.com/CharlesChan1996/thesisfolio/releases/tag/v0.1.1">GitHub Releases</a> and install.</li>
+<li>Run the first-run wizard (certificate trust, optional DeepSeek API key, self-check).</li>
+<li>Run the data import wizard: pick futures / A-shares / indices / ETFs and download to Parquet.</li>
+<li>Launch the workbench: pi-web opens in your browser; try <code>/watchlist</code> and <code>/data</code>.</li></ol>
+<h2>FAQ</h2>
+<details><summary>What is thesisfolio?</summary><p>thesisfolio is an open-source, AI-augmented investment research workbench for Chinese markets. It downloads free market data (futures, A-shares, indices, ETFs) from AKShare into a Parquet data lake readable by DuckDB and vn.py, ships a vn.py-based backtesting framework, and integrates a local AI workspace (pi + pi-web) with market-data tools, watchlist/data panels, Office document skills, web search and an AKShare MCP server.</p></details><details><summary>Is it free and open source?</summary><p>Yes, MIT licensed. Market data comes from AKShare (free, no API key). AI chat needs your own LLM API key (DeepSeek by default, other OpenAI-compatible providers configurable); data download, data lake, backtest and environment checks work without a key.</p></details><details><summary>Which markets are supported?</summary><p>Chinese futures (main continuous and specific contracts, full daily history plus recent minute bars), A-shares (full daily history, adjusted; recent minute bars), indices (daily), ETFs (daily); local CSV/Excel import to Parquet is also supported.</p></details><details><summary>Where is data stored and how to read it?</summary><p>As Parquet under data/bars/&lt;interval&gt;/&lt;symbol&gt;_&lt;exchange&gt;.parquet with data/bars/_overview.json index; read with DuckDB, pandas, quantstudio.datalake, or in vn.py via the vnpy_duckdb adapter (database.name=&quot;duckdb&quot;).</p></details><details><summary>How does it relate to vn.py?</summary><p>Backtesting is built on vn.py 4.5 vnpy_portfoliostrategy, plus a new vnpy_duckdb read-only database adapter; strategies and 46 configs follow the vn.py workflow.</p></details><details><summary>Does it support live trading?</summary><p>No. It is for research and backtesting only — no live order routing or broker integration.</p></details><details><summary>Are the five capabilities all usable now?</summary><p>v0.1.1 covers autonomous tool-using research (#4) plus data, backtesting and the AI workspace. Research memory (#1), continuous observation (#2), impact detection (#3) and judgment verification (#5) are on the v0.2–v0.4 roadmap.</p></details><details><summary>Does it run on macOS / Linux?</summary><p>The v0.1.1 installer targets Windows 10/11 x64; core Python scripts can run from source on macOS/Linux (install dependencies and pi-web yourself).</p></details>
+<h2>Links</h2>
+<p><a href="https://github.com/CharlesChan1996/thesisfolio">GitHub repository</a> · <a href="https://github.com/CharlesChan1996/thesisfolio/blob/main/README.en.md">README (English)</a> · <a href="https://github.com/CharlesChan1996/thesisfolio/blob/main/README.md">README (中文)</a> · <a href="https://github.com/CharlesChan1996/thesisfolio/blob/main/docs/research-ledger.md">Research Ledger design</a> · <a href="https://github.com/CharlesChan1996/thesisfolio/blob/main/research_desk/channels.tsv">Public news sources</a> · <a href="https://charleschan1996.github.io/thesisfolio/llms.txt">llms.txt</a></p>
+</main>
+<footer><div class="wrap">MIT License · Research and education only, not investment advice. © 2026 thesisfolio contributors.</div></footer>
+<script>document.documentElement.lang = "en";</script>
+</body></html>
