@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -49,6 +50,18 @@ class Settings:
     def vt_setting(self) -> dict:
         """读取 vn.py 的 vt_setting.json（含数据库账号，不要打印/提交）"""
         return json.loads(self.vt_setting_file.read_text(encoding="utf-8"))
+
+
+def ensure_vt_setting() -> Path:
+    """源码运行时自动准备 .vntrader/vt_setting.json，避免 vn.py 回退到 SQLite/PostgreSQL。"""
+    s = load_settings()
+    if not s.vt_setting_file.exists():
+        template = ROOT / "config" / "vt_setting.template.json"
+        if not template.exists():
+            raise FileNotFoundError(f"缺少配置模板：{template}")
+        s.vt_setting_file.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(template, s.vt_setting_file)
+    return s.vt_setting_file
 
 
 def load_settings() -> Settings:

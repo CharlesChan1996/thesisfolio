@@ -23,6 +23,12 @@ print("Python:", sys.version.split()[0], "|", sys.executable)
 if sys.version_info < (3, 11):
     report(BAD, "需要 Python >= 3.11")
 
+try:
+    from quantstudio.config import ensure_vt_setting
+    ensure_vt_setting()
+except Exception as e:
+    report(BAD, f"准备 .vntrader/vt_setting.json 失败：{e}")
+
 mods = ["vnpy", "vnpy_portfoliostrategy", "vnpy_duckdb", "duckdb", "pandas", "numpy", "talib",
         "plotly", "psutil", "akshare", "docx", "pptx", "xlsxwriter", "openpyxl", "matplotlib",
         "markitdown", "aktools"]

@@ -1,0 +1,28 @@
+# 最小 1 分钟示例：导入 RB0 1m 后即可回测
+#   python scripts/data_import.py import --market futures --symbols RB0 --interval 1m
+#   python scripts/run_backtest.py configs/examples/sma_1m.toml
+
+name = "sma_1m"
+description = "1 分钟双均线金叉死叉最小示例（需先导入 RB0 1m）"
+strategy = "strategies.sma_cross:SmaCrossStrategy"
+
+[data]
+source = "db"
+vt_symbols = ["RB0.SHFE"]
+interval = "1m"
+start = 2026-12-17
+end = "latest"
+
+[cost]
+capital = 1_000_000
+commission = "flat"
+rate = 0.0001
+slippage_ticks = 1
+default_pricetick = 1.0
+use_real_priceticks = true
+
+[setting]
+fast_window = 5
+slow_window = 20
+trading_size = 1
+price_add = 0.0

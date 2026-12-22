@@ -1,6 +1,7 @@
 """最小日线双均线示例策略（配合 configs/examples/sma_daily.toml）"""
 from typing import Dict, List
 
+from vnpy.trader.constant import Direction
 from vnpy.trader.object import BarData
 from vnpy.trader.utility import ArrayManager
 from vnpy_portfoliostrategy import StrategyTemplate
@@ -42,8 +43,12 @@ class SmaCrossStrategy(StrategyTemplate):
     def on_stop(self) -> None:
         self.write_log("示例双均线策略停止")
 
+    def calculate_price(self, vt_symbol: str, direction: Direction, reference: float) -> float:
+        if direction == Direction.LONG:
+            return reference + float(self.price_add)
+        return reference - float(self.price_add)
+
     def on_bars(self, bars: Dict[str, BarData]) -> None:
-        self.cancel_all()
         for vt_symbol, bar in bars.items():
             am = self.ams[vt_symbol]
             am.update_bar(bar)
@@ -59,18 +64,7 @@ class SmaCrossStrategy(StrategyTemplate):
             else:
                 target = 0
             self.targets[vt_symbol] = target
+            self.set_target(vt_symbol, target)
 
-            pos = self.get_pos(vt_symbol)
-            diff = target - pos
-            if diff > 0:
-                price = bar.close_price + float(self.price_add)
-                if pos < 0:
-                    self.cover(vt_symbol, price, abs(diff))
-                else:
-                    self.buy(vt_symbol, price, abs(diff))
-            elif diff < 0:
-                price = bar.close_price - float(self.price_add)
-                if pos > 0:
-                    self.sell(vt_symbol, price, abs(diff))
-                else:
-                    self.short(vt_symbol, price, abs(diff))
+        # vn.py 组合模板会把反手拆成“平旧仓 + 开新仓”，保证手续费与成交记录口径正确
+        self.rebalance_portfolio(bars)

@@ -9,12 +9,18 @@
 提示：样本内优化容易过拟合，建议用 start/end 切出训练期，再用另一份配置跑样本外。
 """
 import argparse
+import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
-from quantstudio.config import load_backtest_config  # noqa: E402
+from quantstudio.config import ensure_vt_setting, load_backtest_config  # noqa: E402
+
+os.chdir(ROOT)
+ensure_vt_setting()
+
 from quantstudio.backtest import run_optimization  # noqa: E402
 
 

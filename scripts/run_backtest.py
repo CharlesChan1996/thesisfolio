@@ -13,13 +13,18 @@
 """
 import argparse
 import ast
+import os
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from quantstudio.config import BACKTEST_CONFIG_DIR, load_backtest_config  # noqa: E402
+from quantstudio.config import BACKTEST_CONFIG_DIR, ensure_vt_setting, load_backtest_config  # noqa: E402
+
+os.chdir(ROOT)
+ensure_vt_setting()
+
 from quantstudio.backtest import run_backtest, run_batch  # noqa: E402
 
 EXAMPLES_DIR = ROOT / "configs" / "examples"

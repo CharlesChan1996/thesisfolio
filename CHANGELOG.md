@@ -17,6 +17,8 @@
 - 新增最小日线回测示例：`strategies/sma_cross.py` + `configs/examples/sma_daily.toml`。
 - 46 个海龟历史配置归档到 `configs/backtests/legacy/` 并注明所需缺失数据；`--all` 只运行可运行示例。
 - 补齐 8 个 Windows 启动脚本（数据导入向导、启动/停止工作台、更新数据、运行回测、首次运行向导、环境自检、信任证书），`scripts/release.ps1` 同步复制 `.cmd`、`certs/`、`research_desk/`。
+- 源码运行回测/优化/环境自检时自动生成 `.vntrader/vt_setting.json`（duckdb 数据湖配置），避免回退到用户主目录的旧 vnpy 配置；`.vntrader/` 加入 `.gitignore`。
+- 示例双均线策略改用 `set_target()` + `rebalance_portfolio()`，反手正确拆分为“平旧仓 + 开新仓”；新增 `configs/examples/sma_1m.toml` 1 分钟示例。
 - `release.yml` 改为只校验 tag/VERSION，不再创建空 Release；发布由 `scripts/release.ps1` 单一路径完成。
 - pi 扩展 `findRoot` 不再依赖 `python/python.exe`，`pythonOf` 支持 `QS_PYTHON` 与系统 `python3`。
 - 文档与 schema 修正（14 列），测试从 3 个扩展到 17 个。
