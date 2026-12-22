@@ -48,13 +48,13 @@ own permissive license (MIT / BSD / Apache-2.0). The full list is available in t
 
 ## Not derived from
 
-Office document skills in `pi/quantstudio/skills/` are original instructions written for this project and do
+Office document skills in `pi/thesisfolio/skills/` are original instructions written for this project and do
 not copy the Anthropic skills repository. `research_desk/channels.tsv` lists publicly available websites and
 feeds; all trademarks and content belong to their respective owners.
 
 ## Self-signed code signing
 
 The v0.1.1 installer and bundled executables are signed with a self-signed certificate
-(`CN=QuantStudio Self-Signed Code Signing`, public key at `certs/QuantStudio-CodeSign.cer`).
+(public key at `certs/thesisfolio-CodeSign.cer`).
 The private key is not distributed. Users can import the public certificate into their trust store
 via `信任证书.cmd` / the first-run wizard if they wish to see the publisher as trusted.

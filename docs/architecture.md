@@ -6,7 +6,7 @@
 ┌──────────────────────────── pi-web (浏览器界面) ────────────────────────────┐
 │  会话 / 文件浏览 / 终端 / 预览(docx,xlsx,pdf)   |  /watchlist  /data 面板   │
 └───────────────┬───────────────────────────────┴──────────────┬──────────────┘
-                │ pi coding agent (Node)                        │ pi 扩展 (pi/quantstudio)
+                │ pi coding agent (Node)                        │ pi 扩展 (pi/thesisfolio)
    ┌────────────┴────────────┐                    ┌──────────────┴───────────────┐
    │ 内置工具 read/bash/edit │                    │ quant-tools / watchlist /    │
    │ MCP: aktools (AKShare)  │                    │ data-panel (web cards)       │
@@ -15,11 +15,11 @@
    └────────────┬────────────┘                    └──────────────┬───────────────┘
                 │ 调用 scripts/quant_api.py                     │
                 ▼                                                ▼
-   ┌────────────────────────── QuantStudio Python 核心 ──────────────────────────┐
-   │  quantstudio/datalake.py     Parquet 数据湖读写 / _overview.json            │
-   │  quantstudio/datacatalog.py  AKShare 适配器（期货/A股/指数/ETF/实时报价）    │
-   │  quantstudio/backtest.py     vn.py 组合回测封装（缓存/换月/手续费/涨跌停）   │
-   │  quantstudio/config.py       配置（settings.toml / configs/examples、backtests/legacy）│
+   ┌────────────────────────── thesisfolio Python 核心 ──────────────────────────┐
+   │  thesisfolio/datalake.py     Parquet 数据湖读写 / _overview.json            │
+   │  thesisfolio/datacatalog.py  AKShare 适配器（期货/A股/指数/ETF/实时报价）    │
+   │  thesisfolio/backtest.py     vn.py 组合回测封装（缓存/换月/手续费/涨跌停）   │
+   │  thesisfolio/config.py       配置（settings.toml / configs/examples、backtests/legacy）│
    │  vnpy_duckdb                  vn.py Database 适配器（get_database() 自动加载）│
    └───────────────┬─────────────────────────────────┬───────────────────────────┘
                    ▼                                 ▼

@@ -21,7 +21,7 @@ def ensure_key():
         print(f"[提示] 已配置 DeepSeek API Key（{key[:6]}...{key[-4:]}）")
         return True
     print("=" * 70)
-    print("QuantStudio 首次运行向导")
+    print("thesisfolio 首次运行向导")
     print("=" * 70)
     print("需要填写你的 DeepSeek API Key（可在 https://platform.deepseek.com/api_keys 获取）。")
     print("留空直接回车可跳过，之后可手动编辑 pi-agent/auth.json 或再次运行 首次运行向导.cmd。")
@@ -37,13 +37,13 @@ def ensure_key():
 
 
 def trust_cert():
-    cer = ROOT / "certs" / "QuantStudio-CodeSign.cer"
+    cer = ROOT / "certs" / "thesisfolio-CodeSign.cer"
     if not cer.exists():
         return
     for store in ("Root", "TrustedPublisher"):
         subprocess.call(["certutil", "-user", "-addstore", "-f", store, str(cer)],
                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    print("[ OK ] 已将 QuantStudio 自签名证书加入当前用户信任列表")
+    print("[ OK ] 已将 thesisfolio 自签名证书加入当前用户信任列表")
 
 
 def main():

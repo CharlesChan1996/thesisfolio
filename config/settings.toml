@@ -1,4 +1,4 @@
-# QuantStudio 便携版全局配置（相对路径 = 相对本目录）
+# thesisfolio 便携版全局配置（相对路径 = 相对本目录）
 # 数据库为包内 Parquet（data/bars），由 vnpy_duckdb 只读读取；无需 PostgreSQL。
 
 [paths]

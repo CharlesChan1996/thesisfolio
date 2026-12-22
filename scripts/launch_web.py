@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from quantstudio.paths import data_root  # noqa: E402
+from thesisfolio.paths import data_root  # noqa: E402
 
 HOST = "127.0.0.1"
 BASE_PORT = 30141
@@ -96,7 +96,7 @@ def main() -> int:
 
     port = our_running_port()
     if port:
-        print(f"QuantStudio 工作台已在运行：http://{HOST}:{port}")
+        print(f"thesisfolio 工作台已在运行：http://{HOST}:{port}")
         open_browser(port)
         return 0
 
@@ -129,7 +129,7 @@ def main() -> int:
     deadline = time.time() + 150
     while time.time() < deadline:
         if http_ok(chosen):
-            print(f"QuantStudio 工作台已启动：http://{HOST}:{chosen}（后台运行；用「停止量化工作台.cmd」关闭）")
+            print(f"thesisfolio 工作台已启动：http://{HOST}:{chosen}（后台运行；用「停止量化工作台.cmd」关闭）")
             open_browser(chosen)
             return 0
         if proc.poll() is not None:

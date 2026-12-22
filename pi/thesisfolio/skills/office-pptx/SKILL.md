@@ -19,7 +19,7 @@ prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
 # 封面
 s = prs.slides.add_slide(prs.slide_layouts[0])
 s.shapes.title.text = '2026 年度期货策略汇报'
-s.placeholders[1].text = 'QuantStudio · 2026-12-22'
+s.placeholders[1].text = 'thesisfolio · 2026-12-22'
 
 # 标题 + 要点
 s = prs.slides.add_slide(prs.slide_layouts[1])

@@ -1,17 +1,17 @@
 # 安装包构建说明
 
-`QuantStudio.iss` 是 Inno Setup 6 脚本，把 `dist-src/`（便携运行时 + 本仓库代码）打成单 exe。
+`thesisfolio.iss` 是 Inno Setup 6 脚本，把 `dist-src/`（便携运行时 + 本仓库代码）打成单 exe。
 
 ## 安装包内布局
 
 ```
-QuantStudio/  (= dist-src 内容)
+thesisfolio/  (= dist-src 内容)
 ├── python/      便携 Python 3.13：vnpy 4.5 + vnpy_portfoliostrategy + vnpy_duckdb + duckdb + ta-lib
 │                + akshare + aktools + python-docx / python-pptx / openpyxl / xlsxwriter / matplotlib
 │                + markitdown mcp pandas numpy plotly psutil
 ├── runtime/     便携 Node 26 + pi-web 0.23.0
-├── pi-agent/    PI_CODING_AGENT_DIR：settings.json / mcp.json / packages（quantstudio, pi-ask-user, pi-web-access）
-├── quantstudio/ strategies/ configs/ reference/ scripts/ config/ .vntrader/
+├── pi-agent/    PI_CODING_AGENT_DIR：settings.json / mcp.json / packages（thesisfolio, pi-ask-user, pi-web-access）
+├── thesisfolio/ strategies/ configs/ reference/ scripts/ config/ .vntrader/
 ├── certs/       自签名证书公钥
 └── *.cmd        首次运行向导 / 数据导入向导 / 启动量化工作台 / 停止量化工作台 / 更新数据 / 运行回测 / 环境自检 / 信任证书
 ```
@@ -23,15 +23,15 @@ QuantStudio/  (= dist-src 内容)
    - 便携 Node：复制 `C:\Program Files\nodejs` 到 `dist-src/runtime/node/`；复制 `@agegr/pi-web` 到 `dist-src/runtime/pi-web/`。
    - pi：复制 `~/.pi/agent/install/releases/<ver>` 与 `bin/{pi-launcher.js,pi.cmd,pi.ps1,fd.exe,rg.exe}` 到 `dist-src/pi-agent/`；`settings.json` 使用本仓库 `pi/settings.template.json`（packages 指向 `./packages/*`），`mcp.json` 使用 `pi/mcp.template.json`。
    - 第三方插件：`npm pack pi-web-access@0.49.0` 解压到 `dist-src/pi-agent/packages/pi-web-access` 并 `npm install --omit=dev`；`@agegr/pi-ask-user@0.2.0` 解压到 `packages/pi-ask-user`。
-   - 复制本仓库代码（`quantstudio/`、`scripts/`、`strategies/`、`configs/`、`reference/`、`config/settings.toml`、`.vntrader/vt_setting.json`、`certs/*.cer`、根目录 `*.cmd`）。
-2. 编译：`ISCC.exe installer\QuantStudio.iss`（输出 `installer/output/QuantStudio-Setup-<版本>-x64.exe`）。
+   - 复制本仓库代码（`thesisfolio/`、`scripts/`、`strategies/`、`configs/`、`reference/`、`config/settings.toml`、`.vntrader/vt_setting.json`、`certs/*.cer`、根目录 `*.cmd`）。
+2. 编译：`ISCC.exe installer\thesisfolio.iss`（输出 `installer/output/thesisfolio-Setup-<版本>-x64.exe`）。
 3. 签名（可选，自签或正式证书）：
    ```bat
    signtool sign /fd sha256 /td sha256 /tr http://timestamp.digicert.com ^
-     /f certs\QuantStudio-CodeSign.pfx /p <password> ^
-     installer\output\QuantStudio-Setup-0.1.2-x64.exe
+     /f certs\thesisfolio-CodeSign.pfx /p <password> ^
+     installer\output\thesisfolio-Setup-0.1.2-x64.exe
    ```
-   > 私钥 `*.pfx` 不入库；官方构建的证书公钥在 `certs/QuantStudio-CodeSign.cer`，用户可通过首次运行向导或 `信任证书.cmd` 导入信任。
+   > 私钥 `*.pfx` 不入库；官方构建的证书公钥在 `certs/thesisfolio-CodeSign.cer`，用户可通过首次运行向导或 `信任证书.cmd` 导入信任。
 4. 发布：`scripts/release.ps1`（本地打包→签名→SHA256→`gh release create`）。
 
 ## 说明

@@ -16,12 +16,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from quantstudio.config import ensure_vt_setting, load_backtest_config  # noqa: E402
+from thesisfolio.config import ensure_vt_setting, load_backtest_config  # noqa: E402
 
 os.chdir(ROOT)
 ensure_vt_setting()
 
-from quantstudio.backtest import run_optimization  # noqa: E402
+from thesisfolio.backtest import run_optimization  # noqa: E402
 
 
 def main():

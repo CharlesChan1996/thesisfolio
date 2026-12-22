@@ -35,7 +35,7 @@
 - **数据接口工具**：`scripts/quant_api.py`（overview / bars / quote / watchlist / catalog）。
 - **回测框架**：vn.py 4.5 + vnpy_portfoliostrategy + 海龟组合策略 `strategies/turtle_strategy.py` + 46 个配置；持仓/换月/逐笔手续费/涨跌停/资金约束支持。
 - **pi / pi-web 工作台**：pi-web 0.23.0 + pi 1.10.0；一键启动脚本（后台服务 + 自动打开浏览器，端口自动避让）。
-- **pi 自研扩展**（`pi/quantstudio/`）：`market_bars` / `market_quote` / `market_data_status` / `market_catalog` / `watchlist_*` 工具；`/watchlist` 自选行情面板；`/data` 数据湖面板（pi-web 网页卡片，placement=panel）。
+- **pi 自研扩展**（`pi/thesisfolio/`）：`market_bars` / `market_quote` / `market_data_status` / `market_catalog` / `watchlist_*` 工具；`/watchlist` 自选行情面板；`/data` 数据湖面板（pi-web 网页卡片，placement=panel）。
 - **内置 Skills**：`office-docx`、`office-xlsx`、`office-pptx`、`doc-reader`、`quant-data`。
 - **第三方插件（MIT）**：`pi-web-access`（零配置 web_search + 网页/PDF 读取）、`pi-ask-user`、`aktools` MCP（AKShare 近千接口，经 `pi/mcp.template.json` 配置）。
 - **Windows 安装包**：Inno Setup 单 exe（约 362 MB），自签名脚本，桌面/开始菜单快捷方式，首次运行向导，环境自检。

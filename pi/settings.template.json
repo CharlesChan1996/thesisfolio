@@ -3,7 +3,7 @@
   "defaultProvider": "deepseek",
   "defaultModel": "deepseek-flash",
   "packages": [
-    "./packages/quantstudio",
+    "./packages/thesisfolio",
     "./packages/pi-ask-user",
     "./packages/pi-web-access"
   ]

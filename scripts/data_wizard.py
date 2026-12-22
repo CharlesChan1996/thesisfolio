@@ -1,4 +1,4 @@
-"""QuantStudio 数据导入向导（Tkinter）
+"""thesisfolio 数据导入向导（Tkinter）
 选择市场 / 品种 / 周期 / 日期范围 → 用 AKShare 下载 → 统一写入 data/bars/*.parquet
 """
 from __future__ import annotations
@@ -14,8 +14,8 @@ from tkinter import filedialog, messagebox, ttk
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from quantstudio import datalake  # noqa: E402
-from quantstudio import datacatalog as cat  # noqa: E402
+from thesisfolio import datalake  # noqa: E402
+from thesisfolio import datacatalog as cat  # noqa: E402
 import scripts.data_import as di  # noqa: E402
 
 MARKETS = [("futures", "期货（主力连续）"), ("stock", "A股股票"), ("index", "指数"), ("etf", "ETF"), ("file", "本地 CSV/Excel")]
@@ -26,7 +26,7 @@ INTERVALS = [("d", "日线"), ("1m", "1分钟（近期）"), ("5m", "5分钟（�
 class Wizard:
     def __init__(self, root: tk.Tk):
         self.root = root
-        root.title("QuantStudio 数据导入向导")
+        root.title("thesisfolio 数据导入向导")
         root.geometry("820x640")
         self.q: queue.Queue = queue.Queue()
         self.running = False

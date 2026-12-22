@@ -12,8 +12,8 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from quantstudio import datacatalog as cat  # noqa: E402
-from quantstudio import datalake  # noqa: E402
+from thesisfolio import datacatalog as cat  # noqa: E402
+from thesisfolio import datalake  # noqa: E402
 
 WATCHLIST_FILE = datalake.DATA_DIR / "watchlist.json"
 

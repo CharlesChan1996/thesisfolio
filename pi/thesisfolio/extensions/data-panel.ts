@@ -1,4 +1,4 @@
-// QuantStudio: /data right-panel card — data lake status + update + open import wizard.
+// thesisfolio: /data right-panel card — data lake status + update + open import wizard.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";

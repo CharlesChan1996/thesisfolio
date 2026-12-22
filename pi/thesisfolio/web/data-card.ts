@@ -1,4 +1,4 @@
-// QuantStudio data lake panel card for Pi Web (self-contained, no imports).
+// thesisfolio data lake panel card for Pi Web (self-contained, no imports).
 type Row = { market?: string; symbol?: string; exchange?: string; interval?: string; count?: number; start?: string; end?: string; source?: string };
 type Props = { rows?: Row[]; total?: number; totalRows?: number; running?: string; message?: string; updated?: string };
 type Card = { el: HTMLElement; props: Props | (() => Props); send(message: unknown): void };

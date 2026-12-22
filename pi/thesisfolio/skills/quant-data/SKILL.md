@@ -35,5 +35,5 @@ python/python.exe -X utf8 scripts/data_import.py status              # 数据湖
 
 ## 用数据做分析
 
-用 `python/python.exe` 里的 pandas 读取数据湖（`from quantstudio import datalake; datalake.query_bars(symbol="RB0", interval="d")`），
+用 `python/python.exe` 里的 pandas 读取数据湖（`from thesisfolio import datalake; datalake.query_bars(symbol="RB0", interval="d")`），
 分析前先确认数据覆盖区间（`overview`），结论里注明数据截止日期与来源（akshare）。

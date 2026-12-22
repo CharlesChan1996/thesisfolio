@@ -8,9 +8,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from quantstudio import dataflow, datalake  # noqa: E402
-from quantstudio import paths  # noqa: E402
-from quantstudio.config import load_backtest_config, load_settings  # noqa: E402
+from thesisfolio import dataflow, datalake  # noqa: E402
+from thesisfolio import paths  # noqa: E402
+from thesisfolio.config import load_backtest_config, load_settings  # noqa: E402
 import data_import  # noqa: E402
 
 

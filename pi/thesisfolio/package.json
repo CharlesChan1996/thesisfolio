@@ -1,7 +1,7 @@
 {
-  "name": "quantstudio-tools",
+  "name": "thesisfolio-tools",
   "version": "0.1.2",
-  "description": "QuantStudio tools for pi: Parquet data lake tools, watchlist panel, data panel, office skills",
+  "description": "thesisfolio tools for pi: Parquet data lake tools, watchlist panel, data panel, office skills",
   "type": "module",
   "license": "MIT",
   "keywords": ["pi-package"],

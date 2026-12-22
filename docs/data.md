@@ -72,7 +72,7 @@ python/python.exe -X utf8 scripts/data_import.py file --path my.csv --symbol MY 
 ## 读取示例
 
 ```python
-from quantstudio import datalake
+from thesisfolio import datalake
 df = datalake.query_bars(symbol="RB0", interval="d", start="2024-01-01")
 # 或直接 DuckDB
 import duckdb
@@ -82,5 +82,5 @@ duckdb.sql("SELECT * FROM read_parquet('data/bars/d/RB0_SHFE.parquet') LIMIT 5")
 ## vn.py / 回测
 
 `.vntrader/vt_setting.json`：`{"database.name":"duckdb","database.database":"data/bars","database.timezone":"Asia/Shanghai"}`。
-`vn.py` 的 `get_database()` 会导入 `vnpy_duckdb` 并实例化 `Database`；`quantstudio/backtest.py` 的 `source="db"` 直接读取数据湖（默认 888/999 合约需你自行提供数据）。
+`vn.py` 的 `get_database()` 会导入 `vnpy_duckdb` 并实例化 `Database`；`thesisfolio/backtest.py` 的 `source="db"` 直接读取数据湖（默认 888/999 合约需你自行提供数据）。
 `source="continuous"` 读取 `data/continuous/<product>_1m.parquet`（自建主连，字段 `datetime, trading_date, contract, open, high, low, close, volume, turnover, open_interest, limit_up, limit_down, adj`）——这是原 46 个配置使用的格式。

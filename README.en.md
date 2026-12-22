@@ -41,7 +41,7 @@ The long-term goal: make the trader's *research judgment* — theses, evidence, 
 
 ## Quick start (Windows 10/11 x64)
 
-1. Download `QuantStudio-Setup-0.1.1-x64.exe` from [Releases](../../releases) and install.
+1. Download `thesisfolio-Setup-0.1.1-x64.exe` from [Releases](../../releases) and install.
 2. Run **首次运行向导** (first-run wizard): trust the self-signed certificate → enter your DeepSeek API key (optional) → environment self-check.
 3. Run **数据导入向导** (data import wizard): tick markets/symbols (try `RB0, I0, JM0` futures, `600519`, index `000300`, ETF `510300`) → download to Parquet.
 4. Run **启动量化工作台** (launch workbench): starts pi-web in background and opens the browser UI.
@@ -70,14 +70,14 @@ python\python.exe -X utf8 scripts\run_backtest.py turtle_v51_realistic   # legac
 ## Repository layout
 
 ```text
-quantstudio/      Python core: backtest wrapper, config, contracts, data lake, AKShare catalog
+thesisfolio/      Python core: backtest wrapper, config, contracts, data lake, AKShare catalog
 vnpy_duckdb/      vn.py read-only Parquet/DuckDB database adapter
 strategies/       turtle portfolio strategy
 configs/examples/  minimal runnable daily config
 configs/backtests/legacy/  46 legacy turtle research configs (need historical continuous data)
 reference/        contract sizes, price ticks, fees, margins
 scripts/          CLI & launchers: data_import, data_wizard, quant_api, run_backtest, optimize, check_env, launch_web…
-pi/quantstudio/   pi extensions (tools + web cards) and skills
+pi/thesisfolio/   pi extensions (tools + web cards) and skills
 pi/               templates: settings.template.json, mcp.template.json, thirdparty.json
 research_desk/    73 public news/data sources (channels.tsv)
 installer/        Inno Setup script + build notes
@@ -89,7 +89,7 @@ tests/            unit tests
 
 ## Data
 
-- Everything is stored as Parquet (zstd) under `data/bars/` with `_overview.json`; readable via DuckDB, pandas, `quantstudio.datalake`.
+- Everything is stored as Parquet (zstd) under `data/bars/` with `_overview.json`; readable via DuckDB, pandas, `thesisfolio.datalake`.
 - Free source limits (AKShare): futures daily full history (main continuous `RB0`, contracts `RB2510`); A-share daily full history (adjusted; Sina fallback unadjusted); index/ETF daily; minute data recent only.
 - Local files: `data_import.py file --path my.csv --symbol MY --exchange CUSTOM`.
 - Details: [docs/data.md](docs/data.md) (Chinese).

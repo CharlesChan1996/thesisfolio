@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from quantstudio import datalake  # noqa: E402
+from thesisfolio import datalake  # noqa: E402
 import data_import  # noqa: E402
 
 

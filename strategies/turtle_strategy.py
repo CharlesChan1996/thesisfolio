@@ -2,7 +2,7 @@
 海龟组合策略（PortfolioStrategy）
 
 来源：Codex_futures/50/50/turtle_strategy.py（v50：唐奇安通道 + CCI 过滤 + 名义市值上限）
-整理到 QuantStudio 后的改动（交易逻辑保持不变）：
+整理到 thesisfolio 后的改动（交易逻辑保持不变）：
 1. 单文件自包含：DailyBarGenerator / MinuteBarsGenerator 内置，不再依赖同目录的 generator.py，
    这样复制到你的策略目录就能直接被 VeighNa Trader 加载。
 2. index_contract.csv 不再按“当前工作目录”读取，而是按顺序查找：
@@ -33,7 +33,7 @@ CONTRACT_FILE_NAME = "index_contract.csv"
 class TurtleStrategy(StrategyTemplate):
     """海龟策略"""
 
-    author: str = "用Python的交易员 / QuantStudio"
+    author: str = "用Python的交易员 / thesisfolio"
 
     # 参数
     entry_window: int = 20
@@ -477,7 +477,7 @@ def find_contract_file() -> Path:
     here = Path(__file__).resolve().parent
     candidates = [
         here / CONTRACT_FILE_NAME,                       # 实盘部署：与策略文件放在一起
-        here.parent / "reference" / CONTRACT_FILE_NAME,  # QuantStudio 项目内
+        here.parent / "reference" / CONTRACT_FILE_NAME,  # thesisfolio 项目内
         Path.cwd() / CONTRACT_FILE_NAME,                 # 兼容旧用法
     ]
     for path in candidates:

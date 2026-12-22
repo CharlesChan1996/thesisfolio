@@ -79,7 +79,7 @@ thesisfolio 想做的，是让这套「判断资产」也能像策略和行情�
 - **🤖 AI 工作台（pi + pi-web）**
   - 本地浏览器界面：会话、文件浏览、终端、DOCX/XLSX/PDF 预览；配置、插件、技能管理
   - 一键启动：后台启动服务并自动打开浏览器（端口从 30141 起自动避让）
-- **🧰 自研 pi 扩展**（`pi/quantstudio/`）
+- **🧰 自研 pi 扩展**（`pi/thesisfolio/`）
   - 工具：`market_data_status`、`market_bars`、`market_quote`、`market_catalog`、`watchlist_add/remove/list`
   - 面板：`/watchlist` 自选行情（右侧标签页，实时刷新，可一键让 AI 分析）；`/data` 数据湖状态 + 增量更新 + 打开导入向导
 - **📄 内置 Skills**
@@ -97,10 +97,10 @@ thesisfolio 想做的，是让这套「判断资产」也能像策略和行情�
 
 ## 快速开始（Windows 10/11 x64）
 
-1. 到 [Releases](../../releases) 下载 `QuantStudio-Setup-0.1.1-x64.exe` 并安装（可改安装目录）。
-2. **首次运行向导**（桌面 `QuantStudio 首次运行向导`）：自动信任自签名证书 → 填 DeepSeek API Key（可跳过，回测与数据功能不受影响）→ 环境自检。
-3. **数据导入向导**（桌面 `QuantStudio 数据导入向导`）：勾选市场/品种（推荐先试 `RB0、I0、JM0` 期货主力连续，或 `600519、000001`、指数 `000300`、ETF `510300`）→ 开始下载 → 全部存成 Parquet。
-4. **启动工作台**（桌面 `QuantStudio 工作台`）：后台启动 pi-web 并自动打开浏览器界面。
+1. 到 [Releases](../../releases) 下载 `thesisfolio-Setup-0.1.1-x64.exe` 并安装（可改安装目录）。
+2. **首次运行向导**（桌面 `thesisfolio 首次运行向导`）：自动信任自签名证书 → 填 DeepSeek API Key（可跳过，回测与数据功能不受影响）→ 环境自检。
+3. **数据导入向导**（桌面 `thesisfolio 数据导入向导`）：勾选市场/品种（推荐先试 `RB0、I0、JM0` 期货主力连续，或 `600519、000001`、指数 `000300`、ETF `510300`）→ 开始下载 → 全部存成 Parquet。
+4. **启动工作台**（桌面 `thesisfolio 工作台`）：后台启动 pi-web 并自动打开浏览器界面。
 
 装好后能直接做：
 
@@ -142,14 +142,14 @@ python\python.exe -X utf8 scripts\check_env.py                           # 环�
 
 ```text
 thesisfolio/
-├── quantstudio/             Python 核心库：回测引擎封装、配置、合约、数据湖、数据源目录
+├── thesisfolio/             Python 核心库：回测引擎封装、配置、合约、数据湖、数据源目录
 ├── vnpy_duckdb/             vn.py 只读 Parquet/DuckDB 数据库适配器（database.name="duckdb"）
 ├── strategies/              海龟组合策略（单文件，vn.py PortfolioStrategy）
 ├── configs/examples/        最小可运行示例配置（日线）
 ├── configs/backtests/legacy/ 46 个海龟历史研究配置（需自带主连数据）
 ├── reference/               合约乘数 / 最小变动价位 / 手续费 / 保证金参考表
 ├── scripts/                 CLI 与启动器：data_import、data_wizard、quant_api、run_backtest、optimize、check_env、launch_web…
-├── pi/quantstudio/          pi 扩展与技能（extensions / web 网页卡片 / skills）
+├── pi/thesisfolio/          pi 扩展与技能（extensions / web 网页卡片 / skills）
 ├── pi/                      模板：settings.template.json、mcp.template.json
 ├── research_desk/channels.tsv  73 条公开新闻/数据源表
 ├── installer/               Inno Setup 脚本（Windows 安装包）
@@ -163,7 +163,7 @@ thesisfolio/
 
 ## 数据说明
 
-- **全部行情存为 Parquet**（zstd 压缩），索引 `data/bars/_overview.json`；可用 DuckDB / pandas / 本仓库 `quantstudio.datalake` 读取。
+- **全部行情存为 Parquet**（zstd 压缩），索引 `data/bars/_overview.json`；可用 DuckDB / pandas / 本仓库 `thesisfolio.datalake` 读取。
 - 免费数据源（AKShare）的能力边界：
   - 期货主力连续：日线全历史（`futures_main_sina`，如 `RB0`）；具体合约日线（`futures_zh_daily_sina`，如 `RB2510`）
   - A股：日线全历史（东财，前/后复权；失败时回退新浪不复权）；分钟线近期（东财）
@@ -221,7 +221,7 @@ A: 代码 MIT 开源，行情来自 AKShare（免费、免 API Key）。AI 对�
 A: 期货（主力连续 / 具体合约，日线全历史 + 近期分钟线）、A股（日线全历史前/后复权 + 近期分钟）、指数（日线）、ETF（日线）；也支持导入本地 CSV/Excel 成 Parquet。
 
 **Q: 数据存在哪里？可以用什么读？**
-A: 全部存为 Parquet：`data/bars/<interval>/<symbol>_<exchange>.parquet`，索引 `data/bars/_overview.json`；可用 DuckDB、pandas、`quantstudio.datalake`，或在 vn.py 中通过 `vnpy_duckdb` 适配器读取（`database.name="duckdb"`）。
+A: 全部存为 Parquet：`data/bars/<interval>/<symbol>_<exchange>.parquet`，索引 `data/bars/_overview.json`；可用 DuckDB、pandas、`thesisfolio.datalake`，或在 vn.py 中通过 `vnpy_duckdb` 适配器读取（`database.name="duckdb"`）。
 
 **Q: 和 vn.py 是什么关系？**
 A: 回测引擎直接基于 vn.py 4.5 的 `vnpy_portfoliostrategy`，并新增 `vnpy_duckdb` 只读数据库适配器；策略（如 `strategies/turtle_strategy.py`）和 46 个配置与原 vn.py 工作流兼容。

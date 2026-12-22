@@ -7,7 +7,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from quantstudio import datacatalog  # noqa: E402
+from thesisfolio import datacatalog  # noqa: E402
 
 
 def _fake_akshare(monkeypatch, **attrs):

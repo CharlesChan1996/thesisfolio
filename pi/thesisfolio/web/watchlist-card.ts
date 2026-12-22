@@ -1,4 +1,4 @@
-// QuantStudio watchlist panel card for Pi Web (self-contained, no imports; sandboxed frame, no network).
+// thesisfolio watchlist panel card for Pi Web (self-contained, no imports; sandboxed frame, no network).
 type QuoteRow = { code?: string; name?: string; price?: number; change_pct?: number; change?: number; source?: string; time?: string };
 type Props = { rows?: QuoteRow[]; updated?: string; error?: string };
 type Card = {

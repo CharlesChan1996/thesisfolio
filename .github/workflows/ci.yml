@@ -19,6 +19,6 @@ jobs:
       - name: Install test deps
         run: python -m pip install --upgrade pip && pip install duckdb pandas pytest
       - name: Compile check
-        run: python -m compileall -q quantstudio scripts vnpy_duckdb
+        run: python -m compileall -q thesisfolio scripts vnpy_duckdb
       - name: Unit tests
         run: python -m pytest tests -q

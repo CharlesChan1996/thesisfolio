@@ -24,7 +24,7 @@ if sys.version_info < (3, 11):
     report(BAD, "需要 Python >= 3.11")
 
 try:
-    from quantstudio.config import ensure_vt_setting
+    from thesisfolio.config import ensure_vt_setting
     ensure_vt_setting()
 except Exception as e:
     report(BAD, f"准备 .vntrader/vt_setting.json 失败：{e}")
@@ -57,7 +57,7 @@ except Exception as e:
 
 # 配置与参考表
 try:
-    from quantstudio.config import load_settings
+    from thesisfolio.config import load_settings
     s = load_settings()
     for ref in ("index_contract.csv", "contracts.csv", "priceticks.csv"):
         report(OK if (s.reference_dir / ref).exists() else BAD, f"参考表 {ref}")
@@ -66,7 +66,7 @@ except Exception as e:
 
 # 数据湖
 try:
-    from quantstudio import datalake
+    from thesisfolio import datalake
     rows = datalake.summary()
     if rows:
         total = sum(r["count"] for r in rows)
@@ -84,7 +84,7 @@ except Exception as e:
 try:
     agent = ROOT / "pi-agent"
     pkgs = agent / "packages"
-    for name in ("quantstudio", "pi-ask-user", "pi-web-access"):
+    for name in ("thesisfolio", "pi-ask-user", "pi-web-access"):
         report(OK if (pkgs / name).exists() else WARN, f"pi 插件包 {name}")
     settings = json.loads((agent / "settings.json").read_text(encoding="utf-8"))
     report(OK if settings.get("packages") else WARN, f"pi 包配置 packages={len(settings.get('packages', []))} 个")

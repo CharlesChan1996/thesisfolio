@@ -24,10 +24,10 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from quantstudio import datacatalog as cat  # noqa: E402
-from quantstudio import dataflow  # noqa: E402
-from quantstudio import datalake  # noqa: E402
-from quantstudio.config import load_backtest_config  # noqa: E402
+from thesisfolio import datacatalog as cat  # noqa: E402
+from thesisfolio import dataflow  # noqa: E402
+from thesisfolio import datalake  # noqa: E402
+from thesisfolio.config import load_backtest_config  # noqa: E402
 
 MARKET_LABELS = {"futures": "期货", "stock": "A股", "index": "指数", "etf": "ETF", "custom": "本地/自定义"}
 
@@ -294,7 +294,7 @@ def cmd_status(log=print) -> list[dict]:
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="QuantStudio 数据导入（AKShare → Parquet）")
+    ap = argparse.ArgumentParser(description="thesisfolio 数据导入（AKShare → Parquet）")
     sub = ap.add_subparsers(dest="cmd")
 
     sub.add_parser("list", help="列出可用市场/品种/周期")

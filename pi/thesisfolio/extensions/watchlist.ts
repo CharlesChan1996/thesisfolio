@@ -1,4 +1,4 @@
-// QuantStudio: /watchlist right-panel card + watchlist tools (data/watchlist.json via quant_api.py).
+// thesisfolio: /watchlist right-panel card + watchlist tools (data/watchlist.json via quant_api.py).
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { runQuantApi } from "./quant-tools";

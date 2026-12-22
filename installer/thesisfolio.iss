@@ -1,10 +1,10 @@
-﻿#define MyAppName "QuantStudio"
+﻿#define MyAppName "thesisfolio"
 #define MyAppVersion "0.1.2"
-#define MyAppPublisher "QuantStudio"
-#define MyAppDir "QuantStudio"
+#define MyAppPublisher "thesisfolio"
+#define MyAppDir "thesisfolio"
 
 [Setup]
-AppId={{6A3C1E9B-7F2D-4B8E-9A51-QUANTSTUDIO01}
+AppId={{6A3C1E9B-7F2D-4B8E-9A51-THESISFOLIO01}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
@@ -15,7 +15,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=output
-OutputBaseFilename=QuantStudio-Setup-{#MyAppVersion}-x64
+OutputBaseFilename=thesisfolio-Setup-{#MyAppVersion}-x64
 Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern
@@ -36,9 +36,9 @@ Name: "{group}\首次运行向导"; Filename: "{app}\首次运行向导.cmd"; Wo
 Name: "{group}\环境自检"; Filename: "{app}\环境自检.cmd"; WorkingDir: "{app}"
 Name: "{group}\信任自签名证书"; Filename: "{app}\信任证书.cmd"; WorkingDir: "{app}"
 Name: "{group}\打开数据目录"; Filename: "{app}\data"; WorkingDir: "{app}"
-Name: "{group}\卸载 QuantStudio"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\QuantStudio 工作台"; Filename: "{app}\启动量化工作台.cmd"; WorkingDir: "{app}"; Comment: "一键启动并打开量化工作台界面"
-Name: "{autodesktop}\QuantStudio 数据导入向导"; Filename: "{app}\数据导入向导.cmd"; WorkingDir: "{app}"; Comment: "选择市场/品种下载行情数据（AKShare 免 Key）"
-Name: "{autodesktop}\QuantStudio 首次运行向导"; Filename: "{app}\首次运行向导.cmd"; WorkingDir: "{app}"
-Name: "{autodesktop}\QuantStudio 运行回测"; Filename: "{app}\运行回测.cmd"; WorkingDir: "{app}"
-Name: "{autodesktop}\QuantStudio 停止工作台"; Filename: "{app}\停止量化工作台.cmd"; WorkingDir: "{app}"
+Name: "{group}\卸载 thesisfolio"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\thesisfolio 工作台"; Filename: "{app}\启动量化工作台.cmd"; WorkingDir: "{app}"; Comment: "一键启动并打开量化工作台界面"
+Name: "{autodesktop}\thesisfolio 数据导入向导"; Filename: "{app}\数据导入向导.cmd"; WorkingDir: "{app}"; Comment: "选择市场/品种下载行情数据（AKShare 免 Key）"
+Name: "{autodesktop}\thesisfolio 首次运行向导"; Filename: "{app}\首次运行向导.cmd"; WorkingDir: "{app}"
+Name: "{autodesktop}\thesisfolio 运行回测"; Filename: "{app}\运行回测.cmd"; WorkingDir: "{app}"
+Name: "{autodesktop}\thesisfolio 停止工作台"; Filename: "{app}\停止量化工作台.cmd"; WorkingDir: "{app}"

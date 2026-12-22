@@ -1,4 +1,4 @@
-// QuantStudio: market data tools backed by the bundled Python + Parquet data lake.
+// thesisfolio: market data tools backed by the bundled Python + Parquet data lake.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { execFile } from "node:child_process";
@@ -48,7 +48,7 @@ export default function quantTools(pi: ExtensionAPI) {
   pi.registerTool({
     name: "market_data_status",
     label: "数据湖状态",
-    description: "List datasets in the local QuantStudio Parquet data lake (data/bars): symbol, exchange, interval, rows, date range.",
+    description: "List datasets in the local thesisfolio Parquet data lake (data/bars): symbol, exchange, interval, rows, date range.",
     parameters: Type.Object({}),
     async execute(_id, _params, _signal, _onUpdate, ctx) {
       return { content: [{ type: "text", text: await runQuantApi(ctx, ["overview"]) }] };

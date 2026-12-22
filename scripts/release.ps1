@@ -2,7 +2,7 @@
 .SYNOPSIS
   Build, sign (optional) and publish a thesisfolio GitHub release.
 .EXAMPLE
-  $env:QS_CERT_PFX = 'D:\keys\QuantStudio-CodeSign.pfx'; $env:QS_CERT_PASSWORD = '***'
+  $env:QS_CERT_PFX = 'D:\keys\thesisfolio-CodeSign.pfx'; $env:QS_CERT_PASSWORD = '***'
   .\scripts\release.ps1
 .NOTES
   Requires: Inno Setup 6 (ISCC.exe), git, GitHub CLI (gh auth login).
@@ -27,19 +27,19 @@ if (-not (Test-Path (Join-Path $root 'VERSION')) -or ((Get-Content (Join-Path $r
 if (-not $SkipBuild) {
   if (-not (Test-Path $DistSrc)) { throw "dist-src not found: $DistSrc (see installer/README.md)" }
   # copy repo sources into dist-src (same layout as installed app)
-  foreach ($d in 'quantstudio','strategies','configs','reference','scripts','config','certs','research_desk') {
+  foreach ($d in 'thesisfolio','strategies','configs','reference','scripts','config','certs','research_desk') {
     Copy-Item (Join-Path $root $d) (Join-Path $DistSrc $d) -Recurse -Force
   }
   New-Item -ItemType Directory -Force -Path (Join-Path $DistSrc '.vntrader') | Out-Null
   Copy-Item (Join-Path $root '*.cmd') (Join-Path $DistSrc '') -Force
   Copy-Item (Join-Path $root 'vnpy_duckdb') (Join-Path $DistSrc 'python\Lib\site-packages\vnpy_duckdb') -Recurse -Force
-  Copy-Item (Join-Path $root 'pi\quantstudio') (Join-Path $DistSrc 'pi-agent\packages\quantstudio') -Recurse -Force
+  Copy-Item (Join-Path $root 'pi\thesisfolio') (Join-Path $DistSrc 'pi-agent\packages\thesisfolio') -Recurse -Force
   Copy-Item (Join-Path $root 'config\vt_setting.template.json') (Join-Path $DistSrc '.vntrader\vt_setting.json') -Force
-  & $Iscc (Join-Path $root 'installer\QuantStudio.iss')
+  & $Iscc (Join-Path $root 'installer\thesisfolio.iss')
   if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
 }
 
-$exe = Join-Path $root "installer\output\QuantStudio-Setup-$Version-x64.exe"
+$exe = Join-Path $root "installer\output\thesisfolio-Setup-$Version-x64.exe"
 if (-not (Test-Path $exe)) { throw "installer not found: $exe" }
 
 if (-not $SkipSign -and $env:QS_CERT_PFX) {
@@ -57,7 +57,7 @@ Copy-Item $exe $assets -Force
 $tag = "v$Version"
 git tag -f $tag
 git push -f origin $tag
-$args = @('release','create',$tag,(Join-Path $assets "QuantStudio-Setup-$Version-x64.exe"),(Join-Path $assets 'SHA256SUMS.txt'),
+$args = @('release','create',$tag,(Join-Path $assets "thesisfolio-Setup-$Version-x64.exe"),(Join-Path $assets 'SHA256SUMS.txt'),
           '--title',"thesisfolio $tag",'--notes-file',(Join-Path $root 'CHANGELOG.md'))
 if ($Draft) { $args += '--draft' }
 gh @args
