@@ -32,6 +32,7 @@ if (-not $SkipBuild) {
   }
   New-Item -ItemType Directory -Force -Path (Join-Path $DistSrc '.vntrader') | Out-Null
   Copy-Item (Join-Path $root '*.cmd') (Join-Path $DistSrc '') -Force
+  Copy-Item (Join-Path $root 'AGENTS.md') (Join-Path $DistSrc 'AGENTS.md') -Force
   Copy-Item (Join-Path $root 'vnpy_duckdb') (Join-Path $DistSrc 'python\Lib\site-packages\vnpy_duckdb') -Recurse -Force
   Copy-Item (Join-Path $root 'pi\thesisfolio') (Join-Path $DistSrc 'pi-agent\packages\thesisfolio') -Recurse -Force
   Copy-Item (Join-Path $root 'config\vt_setting.template.json') (Join-Path $DistSrc '.vntrader\vt_setting.json') -Force
