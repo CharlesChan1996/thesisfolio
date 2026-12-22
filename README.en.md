@@ -21,10 +21,10 @@ The long-term goal: make the trader's *research judgment* — theses, evidence, 
 
 | # | Capability | v0.1.2 | Target release |
 |---|---|---|---|
-| 1 | Remember what you're thinking | chat sessions only | v0.1.3 legacy asset/time-semantics bridge + v0.2.0 SQLite research memory and cross-session context |
+| 1 | Remember what you're thinking | chat sessions only | v0.2.0 information classification/index core: SQLite research DB + event/thesis/evidence/prediction + cross-session context |
 | 2 | Continuously observe the market | manual/one-click data update, real-time quotes, public news-source table | v0.3.0 collector/event dedupe; v0.3.2 interpretation/push; v0.5.0 macro/weather/event data |
 | 3 | Detect which changes affect your judgment | — | v0.3.0 rules/inbox; v0.3.2 proactive push; v0.4.0 deep-research triggers |
-| 4 | Research autonomously, find supporting & opposing evidence | ✅ AI can call market tools, AKShare MCP, web search, Office skills | v0.4.0 deep research/event study + evidence snapshots; v0.4.1 topic knowledge; v0.4.2 report skills integration |
+| 4 | Research autonomously, find supporting & opposing evidence | ✅ AI can call market tools, AKShare MCP, web search, Office skills | v0.4.0 deep research/event study + evidence snapshots; v0.4.1 topic knowledge compilation |
 | 5 | Test past judgments against future market performance | strategy backtesting available | v0.2.2 verification/four-role decisions/calibration; v0.6.1 review feedback |
 
 The goal is not to store chat logs, but to accumulate reusable thesis versions, sourced evidence, settleable predictions, outcomes, and compiled topic knowledge so each session builds on the last.
@@ -110,15 +110,14 @@ tests/            unit tests
 
 **Platforms?** Windows 10/11 x64 installer for v0.1.1; core Python scripts can run on macOS/Linux from source.
 
-**Are the five capabilities all usable now?** v0.1.2 covers #4 (autonomous tool-using research) plus data/backtest/AI workspace. #1–#3 and #5 arrive through v0.1.3 legacy asset bridge, v0.2.0 memory, v0.2.1 experiments, v0.2.2 verification/decisions, v0.3.0–v0.3.2 observation/three pages/push, v0.4.0–v0.4.2 deep research/topics/report skills, v0.5.0–v0.5.1 domain data/recipes and v0.6.0–v0.6.1 knowledge fusion/calibration. Feature-level plan: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
+**Are the five capabilities all usable now?** v0.1.2 covers #4 (autonomous tool-using research) plus data/backtest/AI workspace. #1–#3 and #5 arrive through v0.2.0 classification/index core, v0.2.1 experiments, v0.2.2 verification/decisions, v0.3.0–v0.3.2 observation/three pages/push, v0.4.0–v0.4.1 deep research/topics, v0.5.0–v0.5.1 domain data/recipes and v0.6.0–v0.6.1 knowledge fusion/calibration. Feature-level plan: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
 
 ## Roadmap
 
 **Feature-level review document: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)** (review and confirm item by item). Version summary:
 
 - **v0.1.2 (current baseline)** — reproducible research workbench: data lake, `ensure`, vn.py backtest, pi/pi-web, market tools and panels.
-- **v0.1.3** — legacy asset bridge and time semantics: inventory/read-only bridge for old QuantStudio `desk.sqlite` news, qhrb/qhrb_people, old PostgreSQL futures data, old results and `qs-*` skills; `QS_DATA_DIR`; evidence snapshots; fields `occurred_at / published_at / first_seen_at / analyzed_at / decided_at / tradable_at / outcome_at`; never copy 22GB data into the repo.
-- **v0.2.0** — structured research memory core (SQLite-first): `data/research.db` (observation / event / link / thesis+version / job, with run/decision/outcome reserved), FTS5; `scripts/research.py` (thesis/context/ingest-session/due); news reprints merged into one event with status timeline; Context Builder v1; pi `research` extension + `/research` panel; one-way Markdown export.
+- **v0.2.0** — research information classification and index core (SQLite-first): `data/research.db` schema v1 (observation / event / evidence / thesis+version / run / prediction / outcome / decision / job / link), FTS5, migrations and backup basics; evidence snapshots (URL/fetched_at/sha256); unified time fields; event/reprint dedupe; `scripts/research.py` (ingest/classify/search/thesis/context/ingest-session/due); Context Builder v1; session distillation; pi `research` extension + `/research` panel; one-way Markdown export.
 - **v0.2.1** — research experiments and hypothesis branches: split a thesis into subquestions; `run` experiment registry with fixed entry/exit/cost/sample/data manifest; JM-001 sample and A–G experiment templates; `experiment_create/list/compare`; report insufficient samples explicitly.
 - **v0.2.2** — verification, four-role decisions and calibration: `verify.py` settles using only post-prediction data; decision records (base rule / user initial / AI independent / user final); shadow tracking for skipped opportunities and optional control group; hit-rate calibration and review.
 - **v0.3.0** — proactive observation engine: lightweight resident Python collector (no LLM) plus `--once`; configurable polling for news/announcements/bars/close tasks; source health monitoring; rule engine (keyword/symbol/threshold/event/indicator); job scheduling/retries; inbox, dedupe/cooldown/quiet hours; sleep catch-up with recorded delay.
@@ -126,7 +125,6 @@ tests/            unit tests
 - **v0.3.2** — event interpretation and proactive push: LLM interpretation only for rule hits (record model/prompt/token/time); `notify.py` supporting inbox, Windows Toast, generic Webhook, optional SMTP; `info/review/urgent` priority; only urgent triggers OS notification; 15:35 daily digest; snooze/quiet/cooldown.
 - **v0.4.0** — deep research and event study: `deep-research` / `event-study` skills; internal context → external search → opposing/alternative evidence → evidence snapshots → charts/reports (Markdown/docx/pptx); two-stage blind historical event selection; dynamic supply-chain transmission (event→asset, versioned/confidence).
 - **v0.4.1** — topic knowledge compilation and supply-chain knowledge base: `scripts/wiki.py` exports `research/topics/` one-way from SQLite (transmission chains/historical cases/indicators/invalidation/open questions); evidence traceability checks; typed links relation table and optional graph view; topic monitors.
-- **v0.4.2** — report skills integration: `qs-morning / qs-weekly / qs-spot / qs-index` remove hardcoded legacy paths and link to unified event/thesis/evidence/outcome and evidence keys; keep source checks/PDF/HTML chain; verify licenses, do not copy restricted data.
 - **v0.5.0** — domain data expansion: `data/series/` (macro/weather/positions/industry indicators) and `data/events/` (FOMC/data releases/weather events); Provider contract; optional FRED, NOAA/NASA POWER, government/exchange calendars.
 - **v0.5.1** — scenario recipes and continuous tracking: Fed rate cycle, El Niño and agricultural commodities; topic/data/monitor/report templates; continuous tracking with threshold-triggered alerts or deep research.
 - **v0.6.0** — cross-session knowledge fusion: Context Builder v2 cross-session/topic/event recall, output inherit/revise/overturn/new + conflicts + evidence; historical analogues; topic auto-update; optional local embeddings/relation graph when FTS is insufficient.

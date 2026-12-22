@@ -12,8 +12,8 @@
 ## Review 方式
 
 1. 按版本从上往下推进，不跨版本合并实现。
-2. 每个功能点有编号（如 `0.1.3-03`），状态：`[ ] 待 review` → `[~] 已确认/进行中` → `[x] 已完成` → `[ ] 暂缓/不做（注明原因）`。
-3. 你只需回复类似：“v0.1.3 的 01/02/05 做，03 改成只读挂载，04 暂缓”。
+2. 每个功能点有编号（如 `0.2.0-03`），状态：`[ ] 待 review` → `[~] 已确认/进行中` → `[x] 已完成` → `[ ] 暂缓/不做（注明原因）`。
+3. 你只需回复类似：“v0.2.0 的 01/02/05 做，03 改成只读挂载，04 暂缓”。
 4. 未确认的条目不实现；确认后新增/修改代码必须带测试和验收记录。
 5. 每个版本完成时更新 `CHANGELOG.md`、`docs/roadmap.md`、本文件状态。
 
@@ -23,79 +23,47 @@
 
 ---
 
-## v0.1.3 — 旧资产桥接与时间语义基础
+## v0.2.0 — 研究信息分类与索引核心（SQLite-first）
 
-目标：把旧 `QuantStudio` 工作区（D 盘）的真实资产接入 thesisfolio 标准层，建立**可追溯时间语义**；不复制 22GB 数据进仓库/安装包，不新增 UI。
+目标：用户通过 AKShare 自己获取行情（走现有 `data_import.py` / `ensure`），产品负责把用户在会话和研究中产生的信息**分门别类放到统一研究库，并建立可检索索引**。不迁移旧本地工作区/私有数据库；不要求用户使用 PostgreSQL。
 
-- [ ] **0.1.3-01 旧资产清单与桥接配置**
-  - 扫描旧资产：`research_desk/desk.sqlite`（新闻/轮询）、`results/qhrb/positions.csv`、`results/qhrb_people/{panel,events}.csv`、旧 PostgreSQL 行情、旧 `results/` 研究结果、旧四个 `qs-*` skills
-  - 输出清单（路径、大小、记录数、时间范围、sha256）；不修改旧目录
-  - 新增本地配置（不入库）：旧工作区路径、哪些资产导入/只读、`QS_DATA_DIR` 说明
-  - 待确认：旧目录保留只读还是迁移副本；优先导入哪些资产
-- [ ] **0.1.3-02 统一时间语义与 schema 字段**
-  - 定义并测试：`occurred_at / published_at / first_seen_at / analyzed_at / decided_at / tradable_at / outcome_at`（Asia/Shanghai）
-  - 所有 observation/event/decision 记录必须有 `source`、原始链接、`sha256`
-  - 禁止使用未来数据；晚发现的消息必须保留发现延迟，回测用 `tradable_at` 而非 `published_at`
-  - 验收：时间字段单元测试覆盖；前视数据查询被拒绝
-- [ ] **0.1.3-03 新闻数据桥接（desk.sqlite）**
-  - 导入旧新闻库（文档称 3,584 条、59 个来源）到统一研究库；保留原始字段、`first_seen`、polls、来源健康记录
-  - 原始新闻与 event 分离；同文转载不重复计为独立证据
-  - 待确认：导入方式（一次性导入 vs 只读挂载）与历史新闻保留范围
-- [ ] **0.1.3-04 实盘大赛（qhrb/qhrb_people）数据桥接**
-  - 导入 positions/panel/events 为可查询表或 Parquet dataset；保留原始 CSV 作为真源与哈希
-  - 标注数据可见时间限制（缺少真实首发时间时不得当作可执行信号）
-  - 待确认：保留哪些年份/字段；是否把 `qhrb_study.py`、`qhrb_people.py` 逻辑移植为研究模块
-- [ ] **0.1.3-05 旧 PostgreSQL 行情桥接**
-  - 只导出研究需要的时间区间/合约到 Parquet（或提供只读 adapter）；与现有 Parquet 数据做重叠校验
-  - 不把 PostgreSQL 变成公共版本默认依赖；不复制 22GB 原始数据到仓库
-  - 待确认：需要导出的合约/年份清单
-- [ ] **0.1.3-06 证据快照规范**
-  - `research/raw/` 保存新闻/公告/研报原文快照 + URL + 抓取时间 + sha256；相同内容哈希去重
-  - 供后续 event/evidence/thesis/topic 引用；不把原文直接混入研究结论
-  - 验收：任选一条旧新闻可追溯到原文快照与来源
-
-**v0.1.3 验收**：在统一研究库中能查询旧新闻、qhrb 数据、选定行情区间及其时间字段；`git status` 不含数据/密钥；生成一份旧资产对账报告。
-
----
-
-## v0.2.0 — 结构化研究记忆核心（SQLite-first）
-
-目标：建立可长期积累的研究数据库（事件/观察/证据/假设/jobs），跨会话检索与沉淀闭环。
-**存储决策**：结构化记录以 `data/research.db`（SQLite + FTS5）为唯一真源；Markdown 只做单向导出/阅读，不做第二写入口。
-
-- [ ] **0.2.0-01 SQLite schema v1 与迁移**
-  - 表：`observation`、`event`、`event_observation`（或 link）、`link`、`thesis`、`thesis_version`、`job`；预留 `run/decision/outcome` 表结构或迁移占位
-  - FTS5 检索；schema 版本表；迁移脚本；备份/恢复基础
-  - 待确认：表名/字段/枚举（event 状态、link 关系）
-- [ ] **0.2.0-02 事件模型与新闻去重 v1**
-  - 同一事件的多条转载归类到一个 event；event 状态：`rumor / reported / confirmed / implementing / revised / closed`
-  - event 保留演变过程（版本/时间线），不覆盖历史判断
-  - 规则去重（URL 规范 + 内容哈希 + 标题相似）；LLM 语义去重留到命中后再做
-  - 验收：7 条转载新闻可归并为 1 个 event，保留全部 observation
-- [ ] **0.2.0-03 观点（thesis）版本化**
-  - 字段：id、标题、标的/主题、方向、置信度、期限、可证伪条件、反向条件、`next_review_at`、状态、父问题
-  - 旧版本只追加不修改；导出 Markdown（单向）
-  - 验收：修订一次生成新版本，旧版本可查
-- [ ] **0.2.0-04 `scripts/research.py` CLI**
-  - 子命令：`thesis_create / thesis_revise / thesis_list / thesis_show / event_show / context / ingest-session / due`
-  - JSON 输出供 pi 扩展与脚本复用；不把业务逻辑写进 TypeScript
-  - 待确认：CLI 字段格式、是否需要导入旧研究笔记
-- [ ] **0.2.0-05 Context Builder v1**
-  - 输入问题/标的/主题，返回精简 Research Brief：相关旧 thesis（含结果）、events/evidence、未决问题、冲突点、建议继承/修订/推翻/新增
-  - 检索：FTS5 + 标签/标的/主题过滤 + link 关系；暂不上 embedding/图谱
-  - 验收：第二次问相关问题时，agent 自动引用上次观点与证据，并明确标注来源与冲突
-- [ ] **0.2.0-06 会话沉淀（ingest-session）**
-  - 读取会话摘要 → 提取候选 event/evidence/thesis 版本/待研究问题 → `pi-ask-user` 确认 → 入库 + 引用原 session
+- [ ] **0.2.0-01 信息分类体系与 SQLite schema v1**
+  - 明确分类：`observation`（news/announcement/macro/weather/market/position/fundamental/note）、`event`、`evidence`、`thesis + thesis_version`、`run`、`prediction`、`outcome`、`decision`、`job`、`link`（topic 主题页作为派生视图）
+  - `data/research.db`（SQLite + FTS5）：表、索引、schema 版本表、迁移脚本、备份/恢复基础
+  - 时间字段：`occurred_at / published_at / first_seen_at / analyzed_at / decided_at / tradable_at / outcome_at`（Asia/Shanghai）
+  - 证据快照：`research/raw/` 保存 URL、标题、抓取时间、原文片段、sha256；同内容哈希去重
+  - 待确认：分类枚举、字段、event 状态（`rumor/reported/confirmed/implementing/revised/closed`）
+- [ ] **0.2.0-02 信息录入与导入（用户自己的数据）**
+  - 录入用户观点/笔记/新闻链接/公告/宏观/持仓/产业观察，自动归类到对应表；行情引用现有 Parquet 数据湖（`data_manifest`）
+  - 支持导入本地 CSV/Markdown 笔记到指定分类（用户自己的资料）；AKShare 拉取仍走 `data_import.py ensure`
+  - 验收：任选一条新闻/笔记可归入 observation/evidence/event 并通过分类、标的、主题、时间、关键词检索
+  - 待确认：首批可导入的信息类型与目录约定
+- [ ] **0.2.0-03 事件模型与新闻去重 v1**
+  - 同一事件的多条转载归类到一个 event；event 状态机与时间线；保留全部 observation
+  - 规则去重（URL 规范 + 内容哈希 + 标题相似）；LLM 语义去重后续按需
+  - 验收：7 条转载新闻可归并为 1 个 event，保留每条来源与时间
+- [ ] **0.2.0-04 观点/证据/预测版本化**
+  - thesis 字段：id、标题、标的/主题、方向、置信度、期限、可证伪条件、反向条件、`next_review_at`、状态、父问题/子问题
+  - evidence 支持/反证/替代解释；prediction 字段（标的、基准时点/价格、方向、目标区间、到期日、结算口径）
+  - 旧版本只追加不修改；Markdown 单向导出（不是第二写入口）
+- [ ] **0.2.0-05 `scripts/research.py` CLI**
+  - 子命令：`ingest / classify / thesis_create / thesis_revise / thesis_list / thesis_show / event_show / search / context / ingest-session / due`
+  - 统一 JSON 输出，供 pi 扩展与脚本复用；业务逻辑不写进 TypeScript
+  - 待确认：CLI 字段格式与批量导入格式
+- [ ] **0.2.0-06 检索索引、Context Builder v1**
+  - 检索：FTS5 + 分类/标的/主题/时间过滤 + link 关系；暂不上 embedding/图谱
+  - 输入问题/标的/主题 → 精简 Research Brief：旧 thesis（含结果）、events/evidence、未决问题、冲突、建议继承/修订/推翻/新增
+  - 验收：用户自己 AKShare 取数并录入信息后，第二次相关提问能自动带出旧观点/事件/证据并标注来源与冲突
+- [ ] **0.2.0-07 会话沉淀（ingest-session）**
+  - 读取会话摘要 → 提取候选 observation/event/evidence/thesis 版本/待研究问题 → `pi-ask-user` 确认 → 入库 + 引用原 session
   - 不把完整聊天记录复制进知识库
   - 待确认：会话结束自动提示 vs 用户说“沉淀一下”触发
-- [ ] **0.2.0-07 pi `research` 扩展与 `/research` 面板**
+- [ ] **0.2.0-08 pi `research` 扩展与 `/research` 面板**
   - 工具：`thesis_create/update`、`event_search`、`context_search`、`due` 等（薄封装 `research.py`）
-  - 面板：活跃观点、待复查项、近期事件；`session_start` / `before_agent_start` 注入提醒与旧观点
+  - 面板：按分类浏览 observation/event/thesis/evidence 与待复查项；`session_start` / `before_agent_start` 注入提醒与旧观点
   - 待确认：第一版是否需要面板，还是先用工具 + CLI
 
-**v0.2.0 验收**：能完成“提出想法 → 存为 thesis → 下次相关提问自动带出旧 thesis/event/evidence → 沉淀会话生成新版本”的闭环。
-
----
+**v0.2.0 验收**：用户用 AKShare 取数后，信息能按分类入库并检索；能完成“提出想法 → 存为 thesis/evidence → 下次相关提问自动带出旧内容 → 沉淀会话生成新版本”的闭环。
 
 ## v0.2.1 — 研究实验与假设分支
 
@@ -108,15 +76,15 @@
   - 字段：实验 ID、父 thesis/问题、假设变体、固定评估规范（入场/离场/成本/样本/区间/数据 manifest）、状态、产物路径、结果摘要
   - `experiment_create / list / compare`；防止重复实验/重复试错
   - 与现有 `run_backtest.py`、`data_manifest` 衔接
-- [ ] **0.2.1-03 实验模板 A–G（JM-001 作为首个样例）**
-  - 固定 A–G 变体：单底背离、单人数分歧、组合、多头人数下降、拥挤+下降、加高净值、加利空不跌
+- [ ] **0.2.1-03 实验模板 A–G（以用户自录入的假说为例）**
+  - 示例：焦煤底部反转假说拆分为 A–G 变体（单底背离、单人数分歧、组合、多头人数下降、拥挤+下降、加高净值、加利空不跌）；数据由用户自行用 AKShare/本地数据提供
   - 样本不足时明确报告不足，不编造结论；记录已尝试版本
   - 待确认：实验评估引擎放在 `run_backtest.py` 还是独立 `research_lab.py`
 - [ ] **0.2.1-04 产业链/事件假设关联**
   - 允许 thesis 引用 event/产业链传导链/监测指标；为后续 `observe` 与 `wiki` 准备 link 类型
   - 待确认：link 关系枚举（支持/削弱/冲突/属于主题/触发复查/因果候选）
 
-**v0.2.1 验收**：JM-001 可拆分 5 个子问题；A–G 实验用同一固定评估规范创建、比较、归档；重复运行有记录。
+**v0.2.1 验收**：示例假说可拆分子问题；A–G 实验用同一固定评估规范创建、比较、归档；重复运行有记录。
 
 ---
 
@@ -155,7 +123,7 @@
   - 频率可配置：快讯 2–5 分钟、产业源 15–60 分钟、交易所公告按发布习惯、K 线完成时、收盘后任务
   - 待确认：常驻进程 vs Windows 任务计划（建议常驻仅采集，开机自启可配置）
 - [ ] **0.3.0-02 数据源注册与健康监测**
-  - 从 `research_desk/channels.tsv` 启用少量稳定源：RSS + AKShare 快讯 + 交易所公告；第一批名单待 review
+  - 启用少量稳定源：RSS + AKShare 快讯 + 交易所公告（首批名单与限流配置待 review）；用户自取行情仍走 `data_import.py ensure`
   - 健康状态：最后成功/失败、延迟、错误；不抓未授权/高频源；不重复采集
   - 待确认：首批启用源清单、频率与限流
 - [ ] **0.3.0-03 规则引擎与 `job` 调度**
@@ -232,7 +200,7 @@
   - 待确认：外部源优先级、报告模板、是否保存中间 prompt
 - [ ] **0.4.0-02 `event-study` 历史事件研究**
   - 两阶段：先盲选历史相似事件（不揭示后续走势）→ 再评估事件窗口表现；定义基准/对照组/事件窗；避免前视
-  - 例：美联储加息降息周期、蒙古口岸事件、黑色系供应冲击
+  - 例：美联储加息降息周期、供应扰动事件、黑色系冲击（数据源由用户 AKShare/公开源提供）
   - 待确认：事件匹配字段（品种/产业/政策/宏观）与相似度规则
 - [ ] **0.4.0-03 动态产业链关联**
   - event → 产业链传导假设 → 受影响品种（如 JM → J/RB/HC/I）写入 `link` 表；记录未知/置信度
@@ -260,30 +228,10 @@
   - `link` 表增加 typed relations（event→asset、asset→asset、thesis→event、evidence→thesis 等）
   - SQLite 关系表 + 可选导出图视图；**不引入 Neo4j**
 - [ ] **0.4.1-04 主题页初始资产**
-  - 从旧 `research_desk/playbook.tsv`、产业研究笔记、已确认研究生成初始主题页（不编造）
-  - 待确认：优先迁移哪些主题
+  - 从用户已确认的 thesis/evidence/研究笔记生成初始主题页（不编造）
+  - 待确认：首批主题清单
 
 **v0.4.1 验收**：为主题页生成可追溯的关键事实链接与 monitors；下一次研究能召回并引用主题页。
-
----
-
-## v0.4.2 — 四个研报 Skill 接入统一研究库
-
-目标：`qs-morning` / `qs-weekly` / `qs-spot` / `qs-index` 成为统一研究系统的输出形式，而不是孤立脚本。
-
-- [ ] **0.4.2-01 路径与环境解耦**
-  - 移除旧 `D:/.../QuantStudio` 绝对路径与硬编码 Python 路径；配置 `legacy_root`/端口/字体/浏览器路径
-  - 保留旧 `research_desk/desk.py` 作为可选引擎或逐步移植核心；不复制 22GB 数据/全部旧脚本
-  - 待确认：直接调用旧后端 vs 迁入 thesisfolio（建议先只读适配）
-- [ ] **0.4.2-02 接入统一知识库**
-  - 四类研报引用 `event/thesis/evidence/outcome`；研报中的数字/事实带 evidence key；报告归档入库可查
-  - `qs-weekly` 的“观点迁移”直接读取上周 thesis 版本；`qs-morning` 读取隔夜 events
-- [ ] **0.4.2-03 保留现有出稿/核验链**
-  - 保留旧系统的来源校验、checks.jsonl、PDF/HTML 输出与证据键；不降低研究严谨度
-- [ ] **0.4.2-04 许可与依赖核对**
-  - 逐项核对旧项目和第三方 skill/数据源使用条款；不把受限数据打进公共仓库
-
-**v0.4.2 验收**：在 thesisfolio 内能跑通四类研报各 1 期，输出关联到统一 DB 的事件/thesis/证据；无硬编码旧路径。
 
 ---
 

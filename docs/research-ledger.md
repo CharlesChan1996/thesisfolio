@@ -45,7 +45,7 @@ AI 研究数据（SQLite data/research.db 为唯一结构化真源）
 └── Markdown 导出（thesis/event/主题）
 ```
 
-说明：早期草案用“Markdown 真源 + SQLite 索引”。随着事件去重、实验、四类决策、时间窗口、job 调度等强关系/强时效需求出现，改为 **SQLite 作为结构化真源，Markdown 作为单向导出和阅读层**，避免双写不一致。行情仍存 Parquet 数据湖；旧 PostgreSQL 只作为可选数据源/桥接，不成为公共版本默认依赖。
+说明：早期草案用“Markdown 真源 + SQLite 索引”。随着事件去重、实验、四类决策、时间窗口、job 调度等强关系/强时效需求出现，改为 **SQLite 作为结构化真源，Markdown 作为单向导出和阅读层**，避免双写不一致。用户行情数据统一通过 AKShare + 现有 `data_import.py ensure` 进入 Parquet 数据湖；产品不依赖旧本地数据库或私有数据迁移。
 
 ## 时间语义（必须保留）
 
@@ -106,19 +106,13 @@ Event 状态建议：`rumor / reported / confirmed / implementing / revised / cl
 ## 研报与主题知识
 
 - **主题页** `research/topics/`：传导链、历史案例、监测指标、失效条件、开放问题、关联 thesis/event；由 SQLite 单向导出；`scripts/wiki.py` 校验事实可追溯到 evidence/raw。
-- **四个研报 skill**（`qs-morning` / `qs-weekly` / `qs-spot` / `qs-index`，v0.4.2）：接入统一 event/thesis/evidence/outcome，保留来源校验/checks/PDF/HTML 流程；去除旧绝对路径，不复制受限数据/全部旧脚本。
+- **研报输出**：由 deep-research/报告模板生成 Markdown/docx/pptx，引用统一 event/thesis/evidence/outcome 与证据键；不依赖任何旧工作区私有 skill。
 - **深度研究**（v0.4.0）：历史事件研究采用两阶段选择（先盲选案例，再揭示后续），强制反证/替代解释，图表与 Markdown/docx/pptx 报告；事件→产业链→品种的传导路径保留版本与置信度。
-
-## 旧资产桥接（v0.1.3）
-
-- 旧 QuantStudio 工作区（D 盘）保留为本地资产源，不复制 22GB 数据进仓库/安装包；通过清单和 `QS_DATA_DIR`/本地配置接入。
-- 优先资产：`research_desk/desk.sqlite`（新闻/轮询）、`results/qhrb/positions.csv`、`results/qhrb_people/{panel,events}.csv`、旧 PostgreSQL 选定合约/区间、旧 results 研究记录、四个 `qs-*` skills。
-- 旧新闻/数据的原始时间与哈希必须保留；缺少真实首发时间的记录不能当作可执行信号。
-- 旧原型 `cloud-research-workbench` / `quantstudio-pi` 不产品化；旧脚本只移植服务闭环的少数模块。
 
 ## 原则与非目标
 
 - 结构化真源唯一：SQLite `research.db`；行情 Parquet；Markdown 单向导出。
+- 数据由用户自己通过 AKShare/公开源获取（`data_import.py ensure`）；不迁移旧本地工作区、私有数据库或 22GB 历史数据到产品/仓库。
 - 旧判断不删除、只追加版本；验证只用预测时点之后的数据。
 - 规则先行、LLM 按需；不常驻 LLM、不自动下单。
 - 不预先引入 Neo4j、向量数据库、多 Agent 编排、实盘、多用户 SaaS；每加组件必须解决已出现的具体问题。
