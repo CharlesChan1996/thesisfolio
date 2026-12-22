@@ -1,0 +1,28 @@
+# 最小可运行示例：导入 RB0 日线后即可回测
+#   python scripts/data_import.py import --market futures --symbols RB0 --interval d
+#   python scripts/run_backtest.py configs/examples/sma_daily.toml
+
+name = "sma_daily"
+description = "日线双均线最小示例（需先导入 RB0 日线）"
+strategy = "strategies.sma_cross:SmaCrossStrategy"
+
+[data]
+source = "db"
+vt_symbols = ["RB0.SHFE"]
+interval = "d"
+start = 2020-01-01
+end = "latest"
+
+[cost]
+capital = 1_000_000
+commission = "flat"
+rate = 0.0001
+slippage_ticks = 1
+default_pricetick = 1.0
+use_real_priceticks = true
+
+[setting]
+fast_window = 5
+slow_window = 20
+trading_size = 1
+price_add = 0.0

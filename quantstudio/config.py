@@ -1,4 +1,4 @@
-"""配置读取：config/settings.toml + configs/backtests/*.toml"""
+"""配置读取：config/settings.toml + configs/examples、configs/backtests（含 legacy）"""
 from __future__ import annotations
 
 import json
@@ -116,7 +116,17 @@ def _parse_date(value: Any) -> datetime | None:
 def load_backtest_config(name_or_path: str | Path) -> BacktestConfig:
     path = Path(name_or_path)
     if not path.exists():
-        path = BACKTEST_CONFIG_DIR / (str(name_or_path).removesuffix(".toml") + ".toml")
+        stem = str(name_or_path).removesuffix(".toml")
+        candidates = (
+            BACKTEST_CONFIG_DIR / f"{stem}.toml",
+            BACKTEST_CONFIG_DIR / "legacy" / f"{stem}.toml",
+            ROOT / "configs" / "examples" / f"{stem}.toml",
+        )
+        path = next((p for p in candidates if p.exists()), None)
+        if path is None:
+            raise FileNotFoundError(
+                f"找不到回测配置 {name_or_path}（已查 configs/backtests、configs/backtests/legacy、configs/examples）"
+            )
     data = tomllib.loads(path.read_text(encoding="utf-8"))
 
     d, c = data["data"], data.get("cost", {})

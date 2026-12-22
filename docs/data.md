@@ -9,7 +9,7 @@ data/bars/
 └── <interval>/<symbol>_<exchange>.parquet   # 如 1m/5m/15m/30m/60m
 ```
 
-统一 schema（15 列）：
+统一 schema（14 列）：
 
 | 列 | 类型 | 说明 |
 |---|---|---|
@@ -38,7 +38,11 @@ data/bars/
 | ETF日线 | `fund_etf_hist_em`（回退 `fund_etf_hist_sina`） | 全历史 | |
 | 实时报价 | `stock_zh_a_spot_em` → `stock_zh_a_spot_sina`；`index_zh_spot_sina` | — | 期货实时暂不提供，回退数据湖近两日 |
 
-> 东财（`*_em`）接口可能临时限流（`Push2RateLimitError`），代码自动回退新浪源；稍后重试即可。
+> 东财（`*_em`）接口可能临时限流（`Push2RateLimitError`），代码自动回退新浪源；稍后重试即可。回退后数据为不复权，元数据 `adj` 会如实记为 `""`，不会冒充 `qfq/hfq`。
+>
+> 复权日线更新采用“从起始日全量重取并替换”；若数据源回退为不复权，更新会被拒绝，不会覆盖已有复权数据。复权分钟线不支持增量更新，请用 `import --replace` 重新导入。
+>
+> OHLC 价格必须为正且 high/low 覆盖 open/close，非法行会在写入前被丢弃；全部非法则报错。
 
 ## 导入本地 CSV / Excel
 

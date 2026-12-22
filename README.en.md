@@ -4,7 +4,7 @@
 > Data lake · Backtesting · AI research workbench — Chinese futures / A-shares / indices / ETFs; free AKShare data; Parquet storage.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-![Version](https://img.shields.io/badge/version-0.1.1-blue)
+![Version](https://img.shields.io/badge/version-0.1.2-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey)
 
 🌐 Project site: <https://charleschan1996.github.io/thesisfolio/en/> · 中文: [README.md](README.md) · AI index: [llms.txt](llms.txt)
@@ -17,9 +17,9 @@ The long-term goal: make the trader's *research judgment* — theses, evidence, 
 
 **Keywords**: AI investment research workbench, quantitative backtesting framework, Chinese futures data, A-share market data, AKShare, Parquet data lake, DuckDB, vn.py (VeighNa), pi coding agent, pi-web, local AI assistant, research memory, open-source quant platform.
 
-## Five capabilities (status in v0.1.1)
+## Five capabilities (status in v0.1.2)
 
-| # | Capability | v0.1.1 | Roadmap |
+| # | Capability | v0.1.2 | Roadmap |
 |---|---|---|---|
 | 1 | Remember what you're thinking | chat sessions only | v0.2 Research Ledger (theses, falsifiable conditions, thesis versions) |
 | 2 | Continuously observe the market | manual/one-click data update, real-time quotes, public news-source table | v0.2.x scheduled observers + news/announcement stream |
@@ -27,7 +27,7 @@ The long-term goal: make the trader's *research judgment* — theses, evidence, 
 | 4 | Research autonomously, find supporting & opposing evidence | ✅ AI can call market tools, AKShare MCP, web search, Office skills | v0.3 evidence snapshots & citation checks |
 | 5 | Test past judgments against future market performance | strategy backtesting available | v0.4 prediction → outcome settlement → calibration |
 
-## What's in v0.1.1
+## What's in v0.1.2
 
 - **Parquet + DuckDB data lake** — unified schema (`symbol, exchange, interval, datetime, open_price, high_price, low_price, close_price, volume, turnover, open_interest, market, source, adj`), `_overview.json` index, markets: futures main-continuous/contracts, A-shares, indices, ETFs, local CSV/Excel; AKShare (no API key) with Sina fallbacks; `update` for incremental refresh; **`vnpy_duckdb`** read-only adapter auto-loaded by vn.py's `get_database()`.
 - **Tkinter data import wizard** — pick market → tick symbols → pick interval/date range → download; search symbols; import CSV/Excel; one-click update.
@@ -63,7 +63,8 @@ python\python.exe -X utf8 scripts\data_import.py import --market stock  --symbol
 python\python.exe -X utf8 scripts\data_import.py update
 python\python.exe -X utf8 scripts\quant_api.py bars RB0 --limit 30
 python\python.exe -X utf8 scripts\quant_api.py quote 600519 000300 RB0
-python\python.exe -X utf8 scripts\run_backtest.py turtle_v51_realistic   # requires data
+python\python.exe -X utf8 scripts\run_backtest.py configs\examples\sma_daily.toml  # minimal daily example (import RB0 daily first)
+python\python.exe -X utf8 scripts\run_backtest.py turtle_v51_realistic   # legacy config, requires missing continuous data
 ```
 
 ## Repository layout
@@ -72,7 +73,8 @@ python\python.exe -X utf8 scripts\run_backtest.py turtle_v51_realistic   # requi
 quantstudio/      Python core: backtest wrapper, config, contracts, data lake, AKShare catalog
 vnpy_duckdb/      vn.py read-only Parquet/DuckDB database adapter
 strategies/       turtle portfolio strategy
-configs/backtests/ 46 backtest configs
+configs/examples/  minimal runnable daily config
+configs/backtests/legacy/  46 legacy turtle research configs (need historical continuous data)
 reference/        contract sizes, price ticks, fees, margins
 scripts/          CLI & launchers: data_import, data_wizard, quant_api, run_backtest, optimize, check_env, launch_web…
 pi/quantstudio/   pi extensions (tools + web cards) and skills
@@ -110,7 +112,7 @@ tests/            unit tests
 
 ## Roadmap
 
-- **v0.1.1 (current)**: data lake + import wizard + backtest framework + pi-web AI workspace + Office skills + web search + aktools MCP + watchlist/data panels + public news sources
+- **v0.1.2 (current)**: data-correctness and reproducibility fixes (adjusted-data update, fallback metadata, OHLC validation, exchange mapping, tracked launchers, minimal daily backtest example, single release path); v0.1.1 baseline: data lake + import wizard + backtest framework + pi-web AI workspace + Office skills + web search + aktools MCP + watchlist/data panels + public news sources
 - **v0.2**: Research Ledger (Markdown wiki + SQLite index), `/research` and `/inbox` panels, thesis/evidence tools
 - **v0.2.x**: scheduled observers (market + public news) + trigger rules + review inbox
 - **v0.3**: dual-sided evidence research workflow, evidence snapshots & citation checks

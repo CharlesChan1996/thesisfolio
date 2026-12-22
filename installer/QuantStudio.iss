@@ -1,5 +1,5 @@
 ﻿#define MyAppName "QuantStudio"
-#define MyAppVersion "0.1.1"
+#define MyAppVersion "0.1.2"
 #define MyAppPublisher "QuantStudio"
 #define MyAppDir "QuantStudio"
 

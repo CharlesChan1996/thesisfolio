@@ -4,13 +4,13 @@
 > 数据湖 · 回测 · AI 研究工作台 — 期货 / A股 / 指数 / ETF，AKShare 免 Key，Parquet 存储。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-![Version](https://img.shields.io/badge/version-0.1.1-blue)
+![Version](https://img.shields.io/badge/version-0.1.2-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey)
 
 🌐 项目主页（含中文/English 介绍与 FAQ）：<https://charleschan1996.github.io/thesisfolio/> ·
 English: [README.en.md](README.en.md) · AI 索引: [llms.txt](llms.txt)
 
-**English TL;DR** — thesisfolio is an open-source, AI-augmented investment research workbench for Chinese markets. v0.1.1 ships a free-data (AKShare) Parquet data lake with a Tkinter import wizard, a vn.py-based backtesting framework, and a local AI workspace (pi + pi-web) with data tools, watchlist/data panels, office-document skills and web search. Roadmap: a structured research ledger (theses, evidence, decisions, predictions, outcomes) that turns a trader's judgment into an accumulating, verifiable asset.
+**English TL;DR** — thesisfolio is an open-source, AI-augmented investment research workbench for Chinese markets. v0.1.2 patches data correctness and reproducibility on top of v0.1.1, which ships a free-data (AKShare) Parquet data lake with a Tkinter import wizard, a vn.py-based backtesting framework, and a local AI workspace (pi + pi-web) with data tools, watchlist/data panels, office-document skills and web search. Roadmap: a structured research ledger (theses, evidence, decisions, predictions, outcomes) that turns a trader's judgment into an accumulating, verifiable asset.
 
 
 ---
@@ -51,7 +51,7 @@ thesisfolio 想做的，是让这套「判断资产」也能像策略和行情�
 
 ### 这个系统的五件事
 
-| # | 目标 | v0.1.1 现状 | 路线图 |
+| # | 目标 | v0.1.2 现状 | 路线图 |
 |---|---|---|---|
 | 1 | **记住你在想什么** | 仅有会话记录 | v0.2 研究账本（thesis / journal / 可证伪条件 / 认知变化） |
 | 2 | **持续观察市场发生了什么** | 手动/一键更新行情 + 实时报价 + 公开新闻源表 | v0.2.x 定时观察调度 + 新闻/公告观察流 |
@@ -59,11 +59,11 @@ thesisfolio 想做的，是让这套「判断资产」也能像策略和行情�
 | 4 | **自主开展研究，寻找支持证据和反证** | ✅ AI 可自主调用行情工具、AKShare 全接口 MCP、网页搜索、Office 技能 | v0.3 规范工作流 + 证据快照与引用校验 |
 | 5 | **用未来的市场表现检验过去的判断** | 策略回测已具备 | v0.4 判断验证（预测→到期结算→校准统计→复盘） |
 
-> v0.1.1 已经能作为「AI 辅助投研执行台」直接使用；五件事中的 1/2/3/5 正在按 [路线图](docs/roadmap.md) 逐步补齐。
+> v0.1.2 已经能作为「AI 辅助投研执行台」直接使用；五件事中的 1/2/3/5 正在按 [路线图](docs/roadmap.md) 逐步补齐。
 
 ---
 
-## v0.1.1 已具备的能力
+## v0.1.2 已具备的能力
 
 - **📦 数据湖（Parquet + DuckDB）**
   - 统一 schema：`symbol, exchange, interval, datetime, open_price, high_price, low_price, close_price, volume, turnover, open_interest, market, source, adj`
@@ -74,7 +74,7 @@ thesisfolio 想做的，是让这套「判断资产」也能像策略和行情�
 - **🧭 数据导入向导（图形界面）**
   - 双击 `数据导入向导.cmd`：选市场 → 勾品种 → 选周期/日期 → 下载；支持搜索品种、导入本地 CSV/Excel、一键更新已下载数据
 - **📈 回测框架**
-  - vn.py 4.5 + vnpy_portfoliostrategy，海龟组合策略 `strategies/turtle_strategy.py`，46 个配置（`configs/backtests/*.toml`）
+  - vn.py 4.5 + vnpy_portfoliostrategy，海龟组合策略 `strategies/turtle_strategy.py`，46 个 legacy 配置（`configs/backtests/legacy/*.toml`）；最小日线示例见 `configs/examples/sma_daily.toml`
   - 支持真实价成交、价差复权信号、换月成本、逐笔交易所手续费、涨跌停封板不成交、资金/保证金约束
 - **🤖 AI 工作台（pi + pi-web）**
   - 本地浏览器界面：会话、文件浏览、终端、DOCX/XLSX/PDF 预览；配置、插件、技能管理
@@ -126,11 +126,13 @@ python\python.exe -X utf8 scripts\data_import.py status
 python\python.exe -X utf8 scripts\quant_api.py bars RB0 --limit 30
 python\python.exe -X utf8 scripts\quant_api.py quote 600519 000300 RB0
 
-python\python.exe -X utf8 scripts\run_backtest.py turtle_v51_realistic   # 回测（需先导入对应数据）
+python\python.exe -X utf8 scripts\run_backtest.py configs\examples\sma_daily.toml  # 最小日线示例（先导入 RB0 日线）
 python\python.exe -X utf8 scripts\check_env.py                           # 环境自检
 ```
 
-> 回测说明：v0.1.1 的 `configs/backtests/` 是海龟组合策略的 46 个研究配置（原基于 888/999 主力连续 1m 数据）；安装包不再内置这些历史数据。你可以导入自己的数据（`data_import.py file ...`）或期货数据到数据湖后，按 `configs/backtests/*.toml` 的格式写 `[data] vt_symbols / interval` 来运行。
+> 最小日线示例：先运行 `data_import.py import --market futures --symbols RB0 --interval d`，再运行 `run_backtest.py configs\examples\sma_daily.toml`。
+>
+> 回测说明：v0.1.1 的 `configs/backtests/legacy/` 是海龟组合策略的 46 个研究配置（原基于 888/999 主力连续 1m 数据，其中 `continuous` 源需要仓库未包含的 `scripts/build_continuous.py` 与历史主连数据）；安装包不再内置这些历史数据。研究复现请把这些配置当作参数参考；新数据回测从 `configs/examples/` 开始写。
 
 ---
 
@@ -141,7 +143,8 @@ thesisfolio/
 ├── quantstudio/             Python 核心库：回测引擎封装、配置、合约、数据湖、数据源目录
 ├── vnpy_duckdb/             vn.py 只读 Parquet/DuckDB 数据库适配器（database.name="duckdb"）
 ├── strategies/              海龟组合策略（单文件，vn.py PortfolioStrategy）
-├── configs/backtests/       46 个回测配置（示例 + 研究记录）
+├── configs/examples/        最小可运行示例配置（日线）
+├── configs/backtests/legacy/ 46 个海龟历史研究配置（需自带主连数据）
 ├── reference/               合约乘数 / 最小变动价位 / 手续费 / 保证金参考表
 ├── scripts/                 CLI 与启动器：data_import、data_wizard、quant_api、run_backtest、optimize、check_env、launch_web…
 ├── pi/quantstudio/          pi 扩展与技能（extensions / web 网页卡片 / skills）
@@ -193,7 +196,7 @@ python scripts/data_wizard.py        # 图形数据导入向导（需 tkinter）
 
 ## 路线图（Roadmap）
 
-- **v0.1.1（当前）** 数据湖 + 数据导入向导 + 回测框架 + pi-web AI 工作台 + Office 技能 + 网页搜索 + aktools MCP + 自选/数据面板
+- **v0.1.2（当前）** 数据正确性修复 + 可复现性修复；数据湖 + 数据导入向导 + 回测框架 + pi-web AI 工作台 + Office 技能 + 网页搜索 + aktools MCP + 自选/数据面板
 - **v0.2 研究记忆** Research Ledger：`research/` Markdown wiki（theses / journal / topics / reviews）+ SQLite 索引；`/research`、`/inbox` 面板；`thesis_create/update`、`evidence_add` 等工具
 - **v0.2.x 持续观察 + 影响检测**：定时观察（行情 + 公开新闻源 + 公告）、观点触发规则、待复核收件箱与通知
 - **v0.3 自主研究**：支持证据 / 反证双侧检索规范，证据原文快照与引用校验，`ask_user` 确认判断
@@ -231,7 +234,7 @@ A: 不支持。本项目仅用于研究与回测，不含实盘下单/券商接�
 A: v0.1.1 安装包是 Windows 10/11 x64（Inno Setup 单 exe，自签名）；核心 Python 代码与数据脚本在 macOS/Linux 也可源码运行（需自行安装依赖与 pi-web）。
 
 **Q: 五件事（记住想法 / 持续观察 / 影响判断 / 自主研究 / 未来验证）现在都能用吗？**
-A: v0.1.1 已具备"自主调用工具开展研究"（第 4 件）以及数据、回测、AI 工作台；研究记忆（1）、持续观察（2）、影响检测（3）、判断验证（5）在 v0.2 – v0.4 路线图中，设计见 [docs/research-ledger.md](docs/research-ledger.md)。
+A: v0.1.2 已具备"自主调用工具开展研究"（第 4 件）以及数据、回测、AI 工作台；研究记忆（1）、持续观察（2）、影响检测（3）、判断验证（5）在 v0.2 – v0.4 路线图中，设计见 [docs/research-ledger.md](docs/research-ledger.md)。
 
 **Q: 行情数据怎么更新？**
 A: 双击 `更新数据.cmd`，或运行 `python/python.exe -X utf8 scripts/data_import.py update`；也可在 pi-web 里输入 `/data` 面板一键更新。

@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.1.2] - 2026-12-22
+
+数据正确性与仓库可复现性补丁。
+
+### 修复
+- **复权数据更新**：`data_import.py` 对 qfq/hfq 日线改为从起始日全量重取并替换；数据源回退为不复权时拒绝覆盖已有复权数据；复权分钟线不再增量合并。
+- **复权口径元数据**：`_overview.json` 持久化 `adj`；`datalake.write_bars` 校验复权口径并拒绝混合合并；兼容旧版无 `adj` 记录的 Parquet 回读。
+- **回退源标记**：股票/ETF 从东财回退新浪后，`adj` 如实标记为不复权。
+- **OHLC 校验**：写入前丢弃价格非正、high/low 不覆盖 open/close、缺价格的行；全部非法则报错，不再静默填 0。
+- **交易所映射**：北交所 `92xxxx` 不再误判为上交所/上交所前缀。
+- **默认全历史**：期货、A股、指数、ETF 日线默认起始日统一为 `19900101`。
+- **`000001` 代码歧义**：裸代码按股票处理，指数使用 `idx:000001`；支持 `stock:`/`idx:` 显式前缀；自选行情按市场加载。
+
+### 仓库与发布
+- 新增最小日线回测示例：`strategies/sma_cross.py` + `configs/examples/sma_daily.toml`。
+- 46 个海龟历史配置归档到 `configs/backtests/legacy/` 并注明所需缺失数据；`--all` 只运行可运行示例。
+- 补齐 8 个 Windows 启动脚本（数据导入向导、启动/停止工作台、更新数据、运行回测、首次运行向导、环境自检、信任证书），`scripts/release.ps1` 同步复制 `.cmd`、`certs/`、`research_desk/`。
+- `release.yml` 改为只校验 tag/VERSION，不再创建空 Release；发布由 `scripts/release.ps1` 单一路径完成。
+- pi 扩展 `findRoot` 不再依赖 `python/python.exe`，`pythonOf` 支持 `QS_PYTHON` 与系统 `python3`。
+- 文档与 schema 修正（14 列），测试从 3 个扩展到 17 个。
+
+
 ## [0.1.1] - 2026-12-22
 
 首个公开版本。

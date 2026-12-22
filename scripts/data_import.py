@@ -73,8 +73,19 @@ def do_import(market: str, symbols: list[str], interval: str = "d", start: str |
                 results.append(dict(symbol=sym, ok=False, error="empty"))
                 continue
             ex = exchange_for(market, sym)
+            requested_adj = adjust if market in ("stock", "etf") else ""
+            actual_adj = str(df["adj"].iloc[0]) if "adj" in df.columns and len(df) else requested_adj
+            existing_adj = datalake.dataset_adjust(sym, ex, interval)
+            if requested_adj and actual_adj != requested_adj:
+                if existing_adj:
+                    log(f"[失败] {sym} 请求 {requested_adj}，但数据源回退为不复权；拒绝覆盖已有复权数据")
+                    results.append(dict(symbol=sym, ok=False, error=f"adjust fallback: {requested_adj}->none"))
+                    continue
+                log(f"[提示] {sym} 请求 {requested_adj}，数据源回退为不复权，元数据按不复权记录")
+            # 复权序列必须全量替换，不能与旧数据合并（复权因子会随时间变化）
+            effective_replace = bool(replace or (requested_adj and actual_adj == requested_adj))
             entry = datalake.write_bars(df, symbol=sym, exchange=ex, interval=interval, market=market,
-                                        source="akshare", adjust=adjust if market in ("stock", "etf") else "", replace=replace)
+                                        source="akshare", adjust=actual_adj, replace=effective_replace)
             log(f"[ OK ] {sym}.{ex} {entry['count']} 行  {entry['start'][:10]} ~ {entry['end'][:10]}")
             results.append({**entry, "ok": True})
         except Exception as e:  # 单个失败不影响其它品种
@@ -95,19 +106,36 @@ def do_update(log=print) -> list[dict]:
             log(f"[跳过] {sym} ({market} {interval})：非 AKShare 数据源")
             continue
         last = pd.Timestamp(e["end"])
-        adj = e.get("source", "") and ""
-        # 日线：从 last-5 天开始重取，合并去重；分钟线：取源站最近数据合并
-        start = (last - timedelta(days=5)).strftime("%Y-%m-%d") if interval == "d" else None
+        adj = e.get("adj") if "adj" in e else datalake.dataset_adjust(sym, e.get("exchange", ""), interval)
+        adj = adj or ""
+        if adj and interval != "d":
+            log(f"[跳过] {sym} {interval}：复权分钟线不支持增量更新，请重新 import --replace")
+            results.append(dict(symbol=sym, ok=False, error="adjusted minute update unsupported"))
+            continue
+        # 复权日线：前/后复权因子会变化，必须从起点全量重取并替换，不能追加合并；
+        # 不复权日线：从 last-5 天开始重取合并；分钟线：取源站最近数据合并。
+        replace = bool(adj)
+        if replace:
+            start = pd.Timestamp(e["start"]).strftime("%Y-%m-%d")
+        elif interval == "d":
+            start = (last - timedelta(days=5)).strftime("%Y-%m-%d")
+        else:
+            start = None
         try:
-            log(f"[更新] {sym} {interval} ...")
-            df = fetch(market, sym, interval, start, None, "")
+            log(f"[更新] {sym} {interval}{'（复权全量重取）' if replace else ''} ...")
+            df = fetch(market, sym, interval, start, None, adj)
             if df is None or not len(df):
                 log(f"[空]   {sym} 未返回新数据")
                 results.append(dict(symbol=sym, ok=False, error="empty"))
                 continue
+            actual_adj = str(df["adj"].iloc[0]) if "adj" in df.columns and len(df) else ""
+            if adj and actual_adj != adj:
+                log(f"[失败] {sym} 请求 {adj}，但数据源回退为不复权；拒绝覆盖已有复权数据")
+                results.append(dict(symbol=sym, ok=False, error=f"adjust fallback: {adj}->{actual_adj or 'none'}"))
+                continue
             ex = e.get("exchange") or exchange_for(market, sym)
             entry = datalake.write_bars(df, symbol=sym, exchange=ex, interval=interval, market=market,
-                                        source=e.get("source", "akshare"), adjust=e.get("adj", ""), replace=False)
+                                        source=e.get("source", "akshare"), adjust=actual_adj, replace=replace)
             log(f"[ OK ] {sym} {entry['count']} 行 至 {entry['end'][:16]}")
             results.append({**entry, "ok": True})
         except Exception as ex2:

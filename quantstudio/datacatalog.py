@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from pathlib import Path
 
 import pandas as pd
@@ -103,12 +103,12 @@ def futures_exchange(symbol: str) -> str:
 
 def stock_exchange(symbol: str) -> str:
     s = str(symbol)
+    if s.startswith(("92", "4", "8")):
+        return "BSE"
     if s.startswith(("6", "5", "9")):
         return "SSE"
     if s.startswith(("0", "3", "1", "2")):
         return "SZSE"
-    if s.startswith(("4", "8", "92")):
-        return "BSE"
     return "SSE"
 
 
@@ -131,8 +131,12 @@ def _default_end() -> str:
     return datetime.now().strftime("%Y%m%d")
 
 
-def _default_start(years: int = 3) -> str:
-    return (datetime.now() - timedelta(days=365 * years)).strftime("%Y%m%d")
+FULL_HISTORY_START = "19900101"
+
+
+def _default_start() -> str:
+    """日线默认从最早可取日期开始，与 README 的“日线全历史”保持一致。"""
+    return FULL_HISTORY_START
 
 
 def _empty() -> pd.DataFrame:
@@ -144,7 +148,7 @@ def fetch_futures_daily(symbol: str, start: str | None = None, end: str | None =
     """期货日线：主力连续用 futures_main_sina；具体合约（如 RB2510）用 futures_zh_daily_sina。"""
     import akshare as ak
     sym = symbol.upper()
-    s, e = _ymd(start, _default_start(3)), _ymd(end, _default_end())
+    s, e = _ymd(start, _default_start()), _ymd(end, _default_end())
     if sym.endswith("0"):
         df = ak.futures_main_sina(symbol=sym, start_date=s, end_date=e)
         if df is None or not len(df):
@@ -163,8 +167,7 @@ def fetch_futures_daily(symbol: str, start: str | None = None, end: str | None =
             "open_price": df["open"], "high_price": df["high"], "low_price": df["low"], "close_price": df["close"],
             "volume": df["volume"], "open_interest": df["hold"], "turnover": 0.0,
         })
-    out = out[(out["datetime"] >= pd.Timestamp(str(start or _default_start(10)).replace("-", ""))) &
-              (out["datetime"] <= pd.Timestamp(str(end or datetime.now().strftime("%Y-%m-%d"))))]
+    out = out[(out["datetime"] >= pd.Timestamp(s)) & (out["datetime"] <= pd.Timestamp(e))]
     out["exchange"] = futures_exchange(sym)
     out["symbol"] = sym
     out["interval"] = "d"
@@ -204,19 +207,20 @@ def _sina_prefix(symbol: str, market: str) -> str:
         return ("sh" if sym.startswith("000") else "sz") + sym
     if market == "etf":
         return ("sh" if sym.startswith("5") else "sz") + sym
+    if sym.startswith(("92", "4", "8")):
+        return "bj" + sym
     if sym.startswith(("6", "9")):
         return "sh" + sym
-    if sym.startswith(("4", "8", "92")):
-        return "bj" + sym
     return "sz" + sym
 
 
 def fetch_stock_daily(symbol: str, start: str | None = None, end: str | None = None, adjust: str = "qfq") -> pd.DataFrame:
     import akshare as ak
-    s, e = _ymd(start, _default_start(3)), _ymd(end, _default_end())
+    s, e = _ymd(start, _default_start()), _ymd(end, _default_end())
     df = None
+    actual_adjust = "" if adjust in ("", "none") else adjust
     try:
-        df = ak.stock_zh_a_hist_em(symbol=str(symbol), period="daily", start_date=s, end_date=e, adjust="" if adjust in ("", "none") else adjust)
+        df = ak.stock_zh_a_hist_em(symbol=str(symbol), period="daily", start_date=s, end_date=e, adjust=actual_adjust)
     except Exception:
         df = None
     if df is not None and len(df):
@@ -226,7 +230,7 @@ def fetch_stock_daily(symbol: str, start: str | None = None, end: str | None = N
             "volume": df["成交量"], "turnover": df["成交额"], "open_interest": 0.0,
         })
     else:
-        # 回退：新浪全历史（不复权）
+        # 回退：新浪全历史（不复权）——元数据必须如实标记为不复权
         df = ak.stock_zh_a_hist_sina(symbol=_sina_prefix(symbol, "stock"))
         out = pd.DataFrame({
             "datetime": pd.to_datetime(df["date"]),
@@ -234,12 +238,13 @@ def fetch_stock_daily(symbol: str, start: str | None = None, end: str | None = N
             "volume": df["volume"], "turnover": df.get("amount", 0.0), "open_interest": 0.0,
         })
         out = out[(out["datetime"] >= pd.Timestamp(s)) & (out["datetime"] <= pd.Timestamp(e))]
+        actual_adjust = ""
     out["exchange"] = stock_exchange(symbol)
     out["symbol"] = str(symbol)
     out["interval"] = "d"
     out["market"] = "stock"
     out["source"] = "akshare"
-    out["adj"] = adjust
+    out["adj"] = actual_adjust
     return datalake.normalize(out)
 
 
@@ -270,7 +275,7 @@ def fetch_stock_minute(symbol: str, period: str = "5", start: str | None = None,
 
 def fetch_index_daily(symbol: str, start: str | None = None, end: str | None = None) -> pd.DataFrame:
     import akshare as ak
-    s, e = _ymd(start, _default_start(5)), _ymd(end, _default_end())
+    s, e = _ymd(start, _default_start()), _ymd(end, _default_end())
     df = None
     try:
         df = ak.index_zh_hist_em(symbol=str(symbol), period="daily", start_date=s, end_date=e)
@@ -303,10 +308,11 @@ def fetch_index_daily(symbol: str, start: str | None = None, end: str | None = N
 
 def fetch_etf_daily(symbol: str, start: str | None = None, end: str | None = None, adjust: str = "qfq") -> pd.DataFrame:
     import akshare as ak
-    s, e = _ymd(start, _default_start(3)), _ymd(end, _default_end())
+    s, e = _ymd(start, _default_start()), _ymd(end, _default_end())
     df = None
+    actual_adjust = "" if adjust in ("", "none") else adjust
     try:
-        df = ak.fund_etf_hist_em(symbol=str(symbol), period="daily", start_date=s, end_date=e, adjust="" if adjust in ("", "none") else adjust)
+        df = ak.fund_etf_hist_em(symbol=str(symbol), period="daily", start_date=s, end_date=e, adjust=actual_adjust)
     except Exception:
         df = None
     if df is not None and len(df):
@@ -323,6 +329,7 @@ def fetch_etf_daily(symbol: str, start: str | None = None, end: str | None = Non
             "volume": df["volume"], "turnover": df.get("amount", 0.0), "open_interest": 0.0,
         })
         out = out[(out["datetime"] >= pd.Timestamp(s)) & (out["datetime"] <= pd.Timestamp(e))]
+        actual_adjust = ""
     if not len(out):
         return _empty()
     out["exchange"] = "SSE" if str(symbol).startswith("5") else "SZSE"
@@ -330,7 +337,7 @@ def fetch_etf_daily(symbol: str, start: str | None = None, end: str | None = Non
     out["interval"] = "d"
     out["market"] = "etf"
     out["source"] = "akshare"
-    out["adj"] = adjust
+    out["adj"] = actual_adjust
     return datalake.normalize(out)
 
 
@@ -380,8 +387,33 @@ def _load_spot_index(pool: dict) -> None:
         pass
 
 
+# 000001 同时是上证指数和平安银行：裸代码按股票处理，指数需写 idx:000001
+_STOCK_INDEX_COLLISIONS = {"000001"}
+
+
+def _is_index_code(code: str) -> bool:
+    return any(c == code for c, _, _ in INDEX_DEFAULTS) and code not in _STOCK_INDEX_COLLISIONS
+
+
+def _parse_quote_code(raw: str) -> tuple[str, str, str]:
+    """返回 (market, code, display)。显式前缀优先：idx:000001 / stock:000001。"""
+    s = str(raw).strip()
+    low = s.lower()
+    if low.startswith("idx:"):
+        num = s.split(":", 1)[1]
+        return "index", num, s
+    if low.startswith("stock:"):
+        num = s.split(":", 1)[1]
+        return "stock", num, s
+    if s.isdigit() and len(s) == 6:
+        if _is_index_code(s):
+            return "index", s, s
+        return "stock", s, s
+    return "futures", s.upper(), s.upper()
+
+
 def quotes(codes: list[str]) -> list[dict]:
-    """实时/最近行情。支持：6 位数字=A股，idx:代码=指数，字母数字=期货（取数据湖最近两日）。"""
+    """实时/最近行情。支持：6 位数字=A股/指数，idx:代码=指数，stock:代码=A股，字母数字=期货（取数据湖最近两日）。"""
     now = time.time()
     cache_f = CACHE_DIR / "quotes_cache.json"
     cache = _QUOTE_CACHE
@@ -395,9 +427,9 @@ def quotes(codes: list[str]) -> list[dict]:
             pool = {}
     else:
         pool = {}
-        idx_codes = {c for c, _, _ in INDEX_DEFAULTS}
-        need_stock = [c for c in codes if c.isdigit() and len(c) == 6 and c not in idx_codes]
-        need_index = [c for c in codes if c.lower().startswith("idx:") or (c.isdigit() and c in idx_codes)]
+        parsed = [_parse_quote_code(c) for c in codes]
+        need_stock = [code for market, code, _ in parsed if market == "stock"]
+        need_index = [code for market, code, _ in parsed if market == "index"]
         if need_stock:
             _load_spot_stock(pool)
         if need_index:
@@ -411,31 +443,24 @@ def quotes(codes: list[str]) -> list[dict]:
 
     out = []
     for raw in codes:
-        code = str(raw).strip()
-        if not code:
+        if not str(raw).strip():
             continue
-        idx_codes = {c for c, _, _ in INDEX_DEFAULTS}
-        if code.lower().startswith("idx:"):
-            num = code.split(":", 1)[1]
-            row = pool.get(f"idx:{num}")
-            out.append(dict(row, code=code) if row else _lake_quote(num, "index", code))
-            continue
-        if code.isdigit() and len(code) == 6 and code in idx_codes:
+        market, code, display = _parse_quote_code(raw)
+        if market == "index":
             row = pool.get(f"idx:{code}")
-            out.append(dict(row, code=code) if row else _lake_quote(code, "index", code))
-            continue
-        if code.isdigit() and len(code) == 6:
+            out.append(dict(row, code=display) if row else _lake_quote(code, "index", display))
+        elif market == "stock":
             row = pool.get(code)
-            out.append(row if row else _lake_quote(code, "stock", code))
-            continue
-        out.append(_lake_quote(code.upper(), "futures", code.upper()))
+            out.append(dict(row, code=display) if row else _lake_quote(code, "stock", display))
+        else:
+            out.append(_lake_quote(code, "futures", display))
     return out
 
 
 def _lake_quote(symbol: str, market: str, display: str) -> dict:
     """数据湖最近两日日线折算涨跌幅（离线兜底）。"""
     try:
-        df = datalake.query_bars(symbol=symbol, interval="d")
+        df = datalake.query_bars(symbol=symbol, interval="d", market=market)
         if len(df) >= 1:
             last = df.iloc[-1]
             prev = df.iloc[-2] if len(df) >= 2 else last

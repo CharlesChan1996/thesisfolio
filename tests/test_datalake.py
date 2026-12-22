@@ -58,3 +58,38 @@ def test_replace_mode(lake):
     entry = datalake.write_bars(df2, symbol="Y", exchange="SSE", interval="d", market="custom", source="file", replace=True)
     assert entry["count"] == 1
     assert pd.Timestamp(entry["start"]).month == 2
+
+
+def test_invalid_ohlc_rows_are_dropped(lake):
+    df = _frame([
+        dict(datetime="2024-01-02", open_price=10, high_price=11, low_price=9, close_price=10.5, volume=100),
+        dict(datetime="2024-01-03", open_price=10, high_price=9, low_price=11, close_price=10, volume=50),
+        dict(datetime="2024-01-04", open_price=0, high_price=1, low_price=0, close_price=1, volume=10),
+    ])
+    entry = datalake.write_bars(df, symbol="V", exchange="SHFE", interval="d", market="futures", source="file")
+    assert entry["count"] == 1
+    out = datalake.query_bars(symbol="V", interval="d")
+    assert list(out["close_price"]) == [10.5]
+
+
+def test_all_invalid_ohlc_raises(lake):
+    df = _frame([dict(datetime="2024-01-02", open_price=0, high_price=1, low_price=0, close_price=1, volume=1)])
+    with pytest.raises(ValueError):
+        datalake.write_bars(df, symbol="BAD", exchange="SHFE", interval="d", market="futures", source="file")
+
+
+def test_merge_rejects_adjust_mismatch(lake):
+    df = _frame([dict(datetime="2024-01-02", open_price=10, high_price=11, low_price=9, close_price=10.5, volume=100)])
+    datalake.write_bars(df, symbol="A", exchange="SSE", interval="d", market="stock", source="akshare", adjust="qfq")
+    assert datalake.load_overview()[0]["adj"] == "qfq"
+    with pytest.raises(ValueError):
+        datalake.write_bars(df, symbol="A", exchange="SSE", interval="d", market="stock", source="akshare", adjust="")
+
+
+def test_query_bars_filters_market(lake):
+    df = _frame([dict(datetime="2024-01-02", open_price=10, high_price=11, low_price=9, close_price=10.5, volume=100)])
+    datalake.write_bars(df, symbol="000001", exchange="SSE", interval="d", market="index", source="file")
+    datalake.write_bars(df, symbol="000001", exchange="SZSE", interval="d", market="stock", source="file")
+    assert len(datalake.query_bars(symbol="000001", interval="d", market="index")) == 1
+    assert len(datalake.query_bars(symbol="000001", interval="d", market="stock")) == 1
+    assert len(datalake.query_bars(symbol="000001", interval="d")) == 2

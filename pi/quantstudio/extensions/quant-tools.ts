@@ -11,7 +11,7 @@ const execFileAsync = promisify(execFile);
 export function findRoot(cwd: string): string {
   let dir = path.resolve(cwd || ".");
   for (let i = 0; i < 5; i++) {
-    if (fs.existsSync(path.join(dir, "scripts", "quant_api.py")) && fs.existsSync(path.join(dir, "python", "python.exe"))) {
+    if (fs.existsSync(path.join(dir, "scripts", "quant_api.py"))) {
       return dir;
     }
     const parent = path.dirname(dir);
@@ -22,7 +22,12 @@ export function findRoot(cwd: string): string {
 }
 
 export function pythonOf(root: string): string {
-  return process.env.QS_PYTHON || path.join(root, "python", "python.exe");
+  if (process.env.QS_PYTHON) return process.env.QS_PYTHON;
+  const bundled = process.platform === "win32"
+    ? path.join(root, "python", "python.exe")
+    : path.join(root, "python", "bin", "python3");
+  if (fs.existsSync(bundled)) return bundled;
+  return process.platform === "win32" ? "python" : "python3";
 }
 
 export async function runQuantApi(ctx: ExtensionContext, args: string[], timeoutMs = 120000): Promise<string> {

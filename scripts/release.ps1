@@ -27,9 +27,11 @@ if (-not (Test-Path (Join-Path $root 'VERSION')) -or ((Get-Content (Join-Path $r
 if (-not $SkipBuild) {
   if (-not (Test-Path $DistSrc)) { throw "dist-src not found: $DistSrc (see installer/README.md)" }
   # copy repo sources into dist-src (same layout as installed app)
-  foreach ($d in 'quantstudio','strategies','configs','reference','scripts','config') {
+  foreach ($d in 'quantstudio','strategies','configs','reference','scripts','config','certs','research_desk') {
     Copy-Item (Join-Path $root $d) (Join-Path $DistSrc $d) -Recurse -Force
   }
+  New-Item -ItemType Directory -Force -Path (Join-Path $DistSrc '.vntrader') | Out-Null
+  Copy-Item (Join-Path $root '*.cmd') (Join-Path $DistSrc '') -Force
   Copy-Item (Join-Path $root 'vnpy_duckdb') (Join-Path $DistSrc 'python\Lib\site-packages\vnpy_duckdb') -Recurse -Force
   Copy-Item (Join-Path $root 'pi\quantstudio') (Join-Path $DistSrc 'pi-agent\packages\quantstudio') -Recurse -Force
   Copy-Item (Join-Path $root 'config\vt_setting.template.json') (Join-Path $DistSrc '.vntrader\vt_setting.json') -Force

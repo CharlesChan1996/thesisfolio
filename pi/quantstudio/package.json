@@ -1,6 +1,6 @@
 {
   "name": "quantstudio-tools",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "QuantStudio tools for pi: Parquet data lake tools, watchlist panel, data panel, office skills",
   "type": "module",
   "license": "MIT",
