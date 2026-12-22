@@ -21,7 +21,7 @@ Key facts:
 - [Architecture](https://github.com/CharlesChan1996/thesisfolio/blob/main/docs/architecture.md): components, data flow, design tradeoffs
 - [Data](https://github.com/CharlesChan1996/thesisfolio/blob/main/docs/data.md): Parquet schema, AKShare adapters, market data limits, local CSV/Excel import
 - [Research Ledger design](https://github.com/CharlesChan1996/thesisfolio/blob/main/docs/research-ledger.md): theses / evidence / observations / decisions / predictions / outcomes model
-- [Roadmap](https://github.com/CharlesChan1996/thesisfolio/blob/main/docs/roadmap.md): v0.1.1 → v0.2 → v0.2.x → v0.3 → v0.4
+- [Roadmap](https://github.com/CharlesChan1996/thesisfolio/blob/main/docs/roadmap.md): v0.1.2 → v0.2.0 memory → v0.2.1 verification → v0.2.x observation → v0.3.0 deep research → v0.3.x domain data → v0.4.0 knowledge fusion
 - [Public news sources](https://github.com/CharlesChan1996/thesisfolio/blob/main/research_desk/channels.tsv): 73 public RSS/HTML/AKShare sources
 - [Third-party notices](https://github.com/CharlesChan1996/thesisfolio/blob/main/THIRD_PARTY_NOTICES.md)
 - [Changelog](https://github.com/CharlesChan1996/thesisfolio/blob/main/CHANGELOG.md)

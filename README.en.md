@@ -19,13 +19,15 @@ The long-term goal: make the trader's *research judgment* — theses, evidence, 
 
 ## Five capabilities (status in v0.1.2)
 
-| # | Capability | v0.1.2 | Roadmap |
+| # | Capability | v0.1.2 | Target release |
 |---|---|---|---|
-| 1 | Remember what you're thinking | chat sessions only | v0.2 Research Ledger (theses, falsifiable conditions, thesis versions) |
-| 2 | Continuously observe the market | manual/one-click data update, real-time quotes, public news-source table | v0.2.x scheduled observers + news/announcement stream |
-| 3 | Detect which changes affect your judgment | — | v0.2.x trigger rules + review inbox |
-| 4 | Research autonomously, find supporting & opposing evidence | ✅ AI can call market tools, AKShare MCP, web search, Office skills | v0.3 evidence snapshots & citation checks |
-| 5 | Test past judgments against future market performance | strategy backtesting available | v0.4 prediction → outcome settlement → calibration |
+| 1 | Remember what you're thinking | chat sessions only | v0.2.0 Research Ledger + cross-session context + session distillation |
+| 2 | Continuously observe the market | manual/one-click data update, real-time quotes, public news-source table | v0.2.x scheduled observers + inbox; v0.3.x macro/weather/event datasets |
+| 3 | Detect which changes affect your judgment | — | v0.2.x rule triggers & reminders; v0.3.x deep-research triggers |
+| 4 | Research autonomously, find supporting & opposing evidence | ✅ AI can call market tools, AKShare MCP, web search, Office skills | v0.3.0 deep-research workflow + evidence snapshots + topic pages + illustrated reports |
+| 5 | Test past judgments against future market performance | strategy backtesting available | v0.2.1 minimal settlement loop; v0.4.0 calibration + knowledge feedback |
+
+The goal is not to store chat logs, but to accumulate reusable thesis versions, sourced evidence, settleable predictions, outcomes, and compiled topic knowledge so each session builds on the last.
 
 ## What's in v0.1.2
 
@@ -108,17 +110,19 @@ tests/            unit tests
 
 **Platforms?** Windows 10/11 x64 installer for v0.1.1; core Python scripts can run on macOS/Linux from source.
 
-**Are the five capabilities all usable now?** Only #4 (autonomous tool-using research) plus data/backtest/AI workspace. #1, #2, #3, #5 are on the v0.2–v0.4 roadmap; see [docs/research-ledger.md](docs/research-ledger.md).
+**Are the five capabilities all usable now?** v0.1.2 covers #4 (autonomous tool-using research) plus data/backtest/AI workspace. #1–#3 and #5 arrive progressively through v0.2.0 memory, v0.2.1 verification, v0.2.x proactive observation, v0.3.0 deep research and v0.4.0 knowledge fusion; see [docs/roadmap.md](docs/roadmap.md).
 
 ## Roadmap
 
-- **v0.1.2 (current)**: data-correctness and reproducibility fixes (adjusted-data update, fallback metadata, OHLC validation, exchange mapping, tracked launchers, minimal daily backtest example, single release path); v0.1.1 baseline: data lake + import wizard + backtest framework + pi-web AI workspace + Office skills + web search + aktools MCP + watchlist/data panels + public news sources
-- **v0.2**: Research Ledger (Markdown wiki + SQLite index), `/research` and `/inbox` panels, thesis/evidence tools
-- **v0.2.x**: scheduled observers (market + public news) + trigger rules + review inbox
-- **v0.3**: dual-sided evidence research workflow, evidence snapshots & citation checks
-- **v0.4**: prediction → outcome settlement → calibration statistics → review reports
+- **v0.1.2 (current)**: reproducible research workbench — data correctness/reproducibility fixes, Parquet data lake, `ensure` data workflow, vn.py backtesting, pi/pi-web workspace, market tools and panels.
+- **v0.2.0 Research memory core**: Markdown source of truth under `research/` + `data/research.db` SQLite FTS5 index (theses / evidence / predictions / outcomes / topic pages / session summaries); `scripts/research.py` (create/revise/list/show/context/ingest-session/due); `research-memory` skill; `research` pi extension + `/research` panel; `session_start` / `before_agent_start` reminders and prior-context injection. Acceptance: when the user returns with a related idea, the agent cites prior theses, evidence and outcomes and explicitly distinguishes inherit / revise / overturn / new.
+- **v0.2.1 Judgment verification loop**: `scripts/verify.py` settles matured predictions against the local data lake using only data after the prediction time; outcomes, hit rate, calibration by confidence/asset/theme; weekly/monthly review Markdown.
+- **v0.2.x Proactive observation**: `scripts/observe.py` updates data and checks price thresholds, review dates and events against a small set of stable news/announcement sources; rule matches go to `research/inbox/`; Windows Task Scheduler triggers, no always-on agent; session-start reminders with dedup/cooldown.
+- **v0.3.0 Deep research & compiled knowledge**: `deep-research` / `event-study` skills (internal context → external search → supporting/opposing/alternative evidence → evidence snapshots with URL/time/sha256 → charts and docx/pptx reports); `scripts/wiki.py` compiles `research/topics/` (transmission chains, historical cases, indicators, invalidation conditions) with index/log and evidence checks.
+- **v0.3.x Domain data & continuous tracking**: extend the data lake with `series` (macro/weather time series) and `events` (FOMC, data releases, weather events), same source/fetched_at/hash discipline; optional official providers (FRED, NOAA/NASA POWER, government/exchange calendars); example: El Niño → agricultural commodities tracking.
+- **v0.4.0 Knowledge fusion & assets**: full context builder for cross-session/cross-topic synthesis; topic pages auto-updated from reviews; calibration by theme/asset/confidence; optional local semantic index and relation table/graph view only when needed. Non-goals: graph DB/vector DB early, always-on agent, second UI, live trading.
 
-See [docs/roadmap.md](docs/roadmap.md).
+See [docs/roadmap.md](docs/roadmap.md) and [docs/research-ledger.md](docs/research-ledger.md).
 
 ## Disclaimer
 
