@@ -68,7 +68,18 @@ $certPfx = $env:THESISFOLIO_CERT_PFX
 if (-not $certPfx) { $certPfx = $env:QS_CERT_PFX }  # legacy alias
 $certPassword = $env:THESISFOLIO_CERT_PASSWORD
 if (-not $certPassword) { $certPassword = $env:QS_CERT_PASSWORD }
+$defaultPfx = 'D:\keys\thesisfolio-CodeSign.pfx'
+if (-not $certPfx -and (Test-Path $defaultPfx)) { $certPfx = $defaultPfx }
+$pwdFile = $env:THESISFOLIO_CERT_PASSWORD_FILE
+if (-not $pwdFile) { $pwdFile = 'D:\keys\thesisfolio-CodeSign.pwd' }
+if (-not $certPassword -and (Test-Path $pwdFile)) {
+  $sec = (Get-Content $pwdFile -Raw).Trim() | ConvertTo-SecureString
+  $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+  try { $certPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) }
+  finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+}
 if (-not $SkipSign -and $certPfx) {
+  if (-not $certPassword) { throw "Certificate password not set (set THESISFOLIO_CERT_PASSWORD or THESISFOLIO_CERT_PASSWORD_FILE)" }
   $signtool = 'C:\Program Files (x86)\Windows Kits\10\bin\10.0.22621.0\x64\signtool.exe'
   & $signtool sign /fd sha256 /td sha256 /tr http://timestamp.digicert.com /f $certPfx /p $certPassword $exe
   if ($LASTEXITCODE -ne 0) { throw "signtool sign failed" }
