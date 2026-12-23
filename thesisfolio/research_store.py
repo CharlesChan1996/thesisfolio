@@ -768,9 +768,9 @@ class ResearchStore:
             for lt in like_terms: args += [lt, lt]
             add("event", self._rows(f"SELECT * FROM event WHERE {cond} ORDER BY updated_at DESC LIMIT ?", tuple(args) + (limit,)))
         if "thesis" in kinds:
-            cond = " AND ".join(["(title LIKE ? OR falsify_if LIKE ? OR reverse_if LIKE ? OR question LIKE ?)" for _ in like_terms])
+            cond = " AND ".join(["(title LIKE ? OR falsify_if LIKE ? OR reverse_if LIKE ? OR question LIKE ? OR topic LIKE ? OR symbol LIKE ?)" for _ in like_terms])
             args = []
-            for lt in like_terms: args += [lt, lt, lt, lt]
+            for lt in like_terms: args += [lt, lt, lt, lt, lt, lt]
             add("thesis", self._rows(f"SELECT * FROM thesis WHERE {cond} ORDER BY updated_at DESC LIMIT ?", tuple(args) + (limit,)))
         if "evidence" in kinds:
             cond = " AND ".join(["(title LIKE ? OR excerpt LIKE ? OR url LIKE ?)" for _ in like_terms])

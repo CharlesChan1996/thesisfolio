@@ -168,3 +168,9 @@ def test_cli_import_markdown_and_csv(tmp_path):
         assert len(s.list_events()) == 1
     finally:
         s.close()
+
+
+def test_context_matches_thesis_topic_even_when_title_differs(store):
+    t = store.create_thesis("打包测试假说", falsify_if="跌破 100", symbol="RB", topic="螺纹钢", confidence=50)
+    ctx = store.build_context("螺纹钢还能做多吗")
+    assert any(x["id"] == t["id"] for x in ctx["theses"])

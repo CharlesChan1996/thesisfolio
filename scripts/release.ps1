@@ -79,8 +79,19 @@ Copy-Item $exe $assets -Force
 $tag = "v$Version"
 git tag -f $tag
 git push -f origin $tag
-$args = @('release','create',$tag,(Join-Path $assets "thesisfolio-Setup-$Version-x64.exe"),(Join-Path $assets 'SHA256SUMS.txt'),
-          '--title',"thesisfolio $tag",'--notes-file',(Join-Path $root 'CHANGELOG.md'))
-if ($Draft) { $args += '--draft' }
-gh @args
+$releaseTitle = "thesisfolio $tag"
+$notesFile = Join-Path $root 'CHANGELOG.md'
+gh release view $tag *> $null
+if ($LASTEXITCODE -eq 0) {
+  gh release upload $tag (Join-Path $assets "thesisfolio-Setup-$Version-x64.exe") (Join-Path $assets 'SHA256SUMS.txt') --clobber
+  if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
+  gh release edit $tag --title $releaseTitle --notes-file $notesFile
+  if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
+} else {
+  $args = @('release','create',$tag,(Join-Path $assets "thesisfolio-Setup-$Version-x64.exe"),(Join-Path $assets 'SHA256SUMS.txt'),
+            '--title',$releaseTitle,'--notes-file',$notesFile)
+  if ($Draft) { $args += '--draft' }
+  gh @args
+  if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+}
 Write-Host "Released $tag"
