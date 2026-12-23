@@ -2,6 +2,9 @@
 #define MyAppVersion "0.2.0"
 #define MyAppPublisher "thesisfolio"
 #define MyAppDir "thesisfolio"
+#ifndef DistSrc
+#define DistSrc "..\dist-src"
+#endif
 
 [Setup]
 AppId={{6A3C1E9B-7F2D-4B8E-9A51-THESISFOLIO01}
@@ -24,7 +27,7 @@ DiskSpanning=no
 SetupLogging=yes
 
 [Files]
-Source: "..\dist-src\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#DistSrc}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Dirs]
 Name: "{app}\data"; Flags: uninsneveruninstall

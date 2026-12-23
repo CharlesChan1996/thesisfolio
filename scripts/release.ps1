@@ -57,7 +57,7 @@ if (-not $SkipBuild) {
   Copy-Item (Join-Path $root 'pi\settings.template.json') (Join-Path $DistSrc 'pi-agent\settings.json') -Force
   Copy-Item (Join-Path $root 'pi\mcp.template.json') (Join-Path $DistSrc 'pi-agent\mcp.json') -Force
   Copy-Item (Join-Path $root 'config\vt_setting.template.json') (Join-Path $DistSrc '.vntrader\vt_setting.json') -Force
-  & $Iscc (Join-Path $root 'installer\thesisfolio.iss')
+  & $Iscc "/DDistSrc=$DistSrc" (Join-Path $root 'installer\thesisfolio.iss')
   if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
 }
 
