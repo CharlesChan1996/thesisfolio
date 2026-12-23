@@ -1,0 +1,375 @@
+// thesisfolio: research memory tools + /research panel + session reminders.
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import path from "node:path";
+import { findRoot, pythonOf } from "./quant-tools";
+
+const execFileAsync = promisify(execFile);
+
+export async function runResearch(ctx: ExtensionContext, args: string[], timeoutMs = 60000): Promise<string> {
+  const root = findRoot(ctx.cwd || process.cwd());
+  const py = pythonOf(root);
+  const env = { ...process.env, PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8", TQDM_DISABLE: "1" };
+  const { stdout, stderr } = await execFileAsync(
+    py,
+    ["-X", "utf8", path.join(root, "scripts", "research.py"), ...args],
+    { cwd: root, env, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, windowsHide: true },
+  );
+  const out = String(stdout || "").trim();
+  const err = String(stderr || "").trim();
+  return out || err || "(无输出)";
+}
+
+type PanelProps = {
+  dueTheses: any[];
+  duePredictions: any[];
+  theses: any[];
+  events: any[];
+  updated: string;
+  error: string;
+};
+type CardMessage = { type: "refresh" } | { type: "analyze"; topic: string };
+
+class TuiResearch {
+  constructor(private readonly props: () => PanelProps) {}
+  render(): string[] {
+    const p = this.props();
+    const lines = [
+      "研究记忆 /research",
+      p.updated ? `更新：${p.updated}` : "",
+      p.error ? `错误：${p.error}` : "",
+      `待复查观点 ${p.dueTheses.length} · 到期预测 ${p.duePredictions.length} · 活跃观点 ${p.theses.length} · 事件 ${p.events.length}`,
+    ];
+    for (const t of p.theses.slice(0, 12)) {
+      lines.push(`${t.id} [${t.status}] ${t.symbol || ""} ${t.title} 置信度 ${t.confidence ?? "-"}`);
+    }
+    return lines.filter((x) => x !== "");
+  }
+  invalidate(): void {}
+}
+
+export default function research(pi: ExtensionAPI) {
+  let redraw: (() => void) | null = null;
+  let rows: any[] = [];
+  let dueTheses: any[] = [];
+  let duePredictions: any[] = [];
+  let events: any[] = [];
+  let updated = "";
+  let error = "";
+  let currentCtx: ExtensionContext | null = null;
+
+  const props = (): PanelProps => ({ dueTheses, duePredictions, theses: rows, events, updated, error });
+
+  const refresh = async (ctx: ExtensionContext) => {
+    try {
+      error = "";
+      const due = JSON.parse(await runResearch(ctx, ["due"]));
+      dueTheses = Array.isArray(due.theses) ? due.theses : [];
+      duePredictions = Array.isArray(due.predictions) ? due.predictions : [];
+      const tl = JSON.parse(await runResearch(ctx, ["thesis_list", "--status", "active"]));
+      rows = Array.isArray(tl.theses) ? tl.theses : [];
+      const ev = JSON.parse(await runResearch(ctx, ["event_show", "--list"]));
+      events = Array.isArray(ev.events) ? ev.events : [];
+      updated = new Date().toLocaleTimeString();
+    } catch (e) {
+      error = String(e).slice(0, 300);
+    }
+    redraw?.();
+  };
+
+  pi.on("session_start", async (_event, ctx) => {
+    try {
+      const due = JSON.parse(await runResearch(ctx, ["due"], 20000));
+      const nt = Array.isArray(due.theses) ? due.theses.length : 0;
+      const np = Array.isArray(due.predictions) ? due.predictions.length : 0;
+      if (nt + np > 0) {
+        ctx.ui.notify(`thesisfolio 研究提醒：${nt} 条观点待复查，${np} 条预测到期`, "warning");
+      }
+    } catch {
+      /* 新库/无 python 环境时静默 */
+    }
+  });
+
+  pi.on("before_agent_start", async (event, ctx) => {
+    if (event.messageType !== "user" || !event.prompt || event.prompt.trim().length < 2) return;
+    try {
+      const raw = await runResearch(ctx, ["context", "--question", event.prompt.trim(), "--limit", "5"], 20000);
+      const data = JSON.parse(raw);
+      const parts: string[] = [];
+      if (data.summary) parts.push(data.summary);
+      const theses = Array.isArray(data.theses) ? data.theses : [];
+      if (theses.length) {
+        parts.push("相关旧观点：");
+        for (const t of theses.slice(0, 5)) {
+          parts.push(`- ${t.id} ${t.title} [${t.status}] 置信度=${t.confidence ?? "-"} 证伪=${t.falsify_if}`);
+        }
+      }
+      const evid = Array.isArray(data.evidence) ? data.evidence : [];
+      if (evid.length) {
+        parts.push("相关证据/反证：");
+        for (const e of evid.slice(0, 5)) {
+          parts.push(`- [${e.stance}] ${e.id} ${e.title}`);
+        }
+      }
+      const events = Array.isArray(data.events) ? data.events : [];
+      if (events.length) {
+        parts.push("相关事件：" + events.slice(0, 5).map((e: any) => `${e.id} ${e.title} (${e.status})`).join("；"));
+      }
+      if (!theses.length && !evid.length && !events.length) return;
+      parts.push("请区分：继承 / 修订 / 推翻 / 新增，并引用旧观点 ID。");
+      return {
+        message: {
+          customType: "thesisfolio-research",
+          content: "【thesisfolio 研究记忆上下文】\n" + parts.join("\n"),
+          display: true,
+        },
+      };
+    } catch {
+      return;
+    }
+  });
+
+  pi.registerCommand("research", {
+    description: "打开研究记忆面板（待复查观点 / 活跃观点 / 事件）",
+    handler: async (_args, ctx) => {
+      if (ctx.mode !== "tui") {
+        ctx.ui.notify("research 需要在交互会话中使用", "warning");
+        return;
+      }
+      currentCtx = ctx;
+      await refresh(ctx);
+      await ctx.ui.custom<void>((tui, _theme, _kb, _done) => {
+        redraw = () => tui.requestRender();
+        pi.events.emit("pi-web/v1/claim-ui", {
+          entry: "./web/research-card.ts",
+          placement: "panel",
+          props: () => ({ ...props(), lastMessage: "" }),
+          onMessage: async (message: CardMessage) => {
+            if (!currentCtx) return;
+            if (message.type === "refresh") await refresh(currentCtx);
+            else if (message.type === "analyze" && message.topic) {
+              pi.sendUserMessage?.(`请先调用 research_context 检索与「${message.topic}」相关的旧观点/事件/证据，再结合本地数据湖分析，并明确区分继承/修订/推翻/新增。`);
+            }
+          },
+        });
+        return new TuiResearch(props) as any;
+      });
+      redraw = null;
+      currentCtx = null;
+    },
+  });
+
+  pi.registerTool({
+    name: "research_context",
+    label: "研究上下文",
+    description: "Search the local thesisfolio research memory (research.db) for prior theses/events/evidence related to a question, symbol or topic. Call this BEFORE answering a new research idea.",
+    parameters: Type.Object({
+      question: Type.Optional(Type.String({ description: "用户的新问题或想法" })),
+      symbol: Type.Optional(Type.String({ description: "标的代码，如 JM/RB/600519" })),
+      topic: Type.Optional(Type.String({ description: "主题，如 焦煤/美联储/厄尔尼诺" })),
+      limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50 })),
+    }),
+    async execute(_id, params, _s, _u, ctx) {
+      const args = ["context"];
+      if (params.question) args.push("--question", params.question);
+      if (params.symbol) args.push("--symbol", params.symbol);
+      if (params.topic) args.push("--topic", params.topic);
+      if (params.limit) args.push("--limit", String(params.limit));
+      return { content: [{ type: "text", text: await runResearch(ctx, args) }] };
+    },
+  });
+
+  pi.registerTool({
+    name: "research_search",
+    label: "研究检索",
+    description: "Full-text search research.db observations/events/theses/evidence by keyword, category, symbol or topic.",
+    parameters: Type.Object({
+      query: Type.String(),
+      kind: Type.Optional(Type.String({ description: "observation/event/thesis/evidence，可逗号分隔" })),
+      symbol: Type.Optional(Type.String()),
+      topic: Type.Optional(Type.String()),
+      limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+    }),
+    async execute(_id, params, _s, _u, ctx) {
+      const args = ["search", params.query];
+      for (const k of String(params.kind || "").split(/[,，\s]+/).filter(Boolean)) {
+        args.push("--kind", k);
+      }
+      if (params.symbol) args.push("--symbol", params.symbol);
+      if (params.topic) args.push("--topic", params.topic);
+      if (params.limit) args.push("--limit", String(params.limit));
+      return { content: [{ type: "text", text: await runResearch(ctx, args) }] };
+    },
+  });
+
+  pi.registerTool({
+    name: "research_ingest",
+    label: "录入研究信息",
+    description: "Store an observation (news/announcement/macro/weather/market/position/fundamental/note) into research.db. Use event_title to group reprints of the same event.",
+    parameters: Type.Object({
+      title: Type.String(),
+      content: Type.String(),
+      kind: Type.Optional(Type.String({ description: "auto/news/announcement/macro/weather/market/position/fundamental/note", default: "auto" })),
+      source: Type.Optional(Type.String()),
+      url: Type.Optional(Type.String()),
+      published_at: Type.Optional(Type.String()),
+      occurred_at: Type.Optional(Type.String()),
+      event_title: Type.Optional(Type.String({ description: "同一事件的规范标题；相同/相似标题合并为一个 event" })),
+    }),
+    async execute(_id, params, _s, _u, ctx) {
+      const args = ["ingest", "--kind", params.kind || "auto", "--title", params.title, "--content", params.content];
+      if (params.source) args.push("--source", params.source);
+      if (params.url) args.push("--url", params.url);
+      if (params.published_at) args.push("--published-at", params.published_at);
+      if (params.occurred_at) args.push("--occurred-at", params.occurred_at);
+      if (params.event_title) args.push("--event-title", params.event_title);
+      return { content: [{ type: "text", text: await runResearch(ctx, args) }] };
+    },
+  });
+
+  pi.registerTool({
+    name: "research_thesis_create",
+    label: "创建观点",
+    description: "Create a versioned research thesis in research.db. Requires title and falsify_if (falsifiable condition). Always confirm with the user before creating/revising.",
+    parameters: Type.Object({
+      title: Type.String(),
+      falsify_if: Type.String(),
+      symbol: Type.Optional(Type.String()),
+      topic: Type.Optional(Type.String()),
+      direction: Type.Optional(Type.String({ description: "long/short/neutral" })),
+      confidence: Type.Optional(Type.Number({ minimum: 0, maximum: 100 })),
+      horizon: Type.Optional(Type.String()),
+      reverse_if: Type.Optional(Type.String()),
+      next_review_at: Type.Optional(Type.String()),
+      question: Type.Optional(Type.String()),
+      parent_id: Type.Optional(Type.String()),
+    }),
+    async execute(_id, params, _s, _u, ctx) {
+      const args = ["thesis_create", "--title", params.title, "--falsify-if", params.falsify_if];
+      const map: [string, any, string][] = [
+        ["symbol", params.symbol, "--symbol"], ["topic", params.topic, "--topic"],
+        ["direction", params.direction, "--direction"], ["confidence", params.confidence, "--confidence"],
+        ["horizon", params.horizon, "--horizon"], ["reverse_if", params.reverse_if, "--reverse-if"],
+        ["next_review_at", params.next_review_at, "--next-review-at"], ["question", params.question, "--question"],
+        ["parent_id", params.parent_id, "--parent-id"],
+      ];
+      for (const [, v, flag] of map) if (v !== undefined && v !== null && v !== "") args.push(flag, String(v));
+      return { content: [{ type: "text", text: await runResearch(ctx, args) }] };
+    },
+  });
+
+  pi.registerTool({
+    name: "research_thesis_update",
+    label: "修订观点",
+    description: "Append a new version of an existing thesis (old versions are never overwritten). Requires reason. Ask the user to confirm before revising.",
+    parameters: Type.Object({
+      id: Type.String(),
+      reason: Type.String(),
+      title: Type.Optional(Type.String()),
+      direction: Type.Optional(Type.String()),
+      confidence: Type.Optional(Type.Number({ minimum: 0, maximum: 100 })),
+      status: Type.Optional(Type.String()),
+      falsify_if: Type.Optional(Type.String()),
+      reverse_if: Type.Optional(Type.String()),
+      next_review_at: Type.Optional(Type.String()),
+      horizon: Type.Optional(Type.String()),
+    }),
+    async execute(_id, params, _s, _u, ctx) {
+      const args = ["thesis_revise", "--id", params.id, "--reason", params.reason];
+      const map: [string, any, string][] = [
+        ["title", params.title, "--title"], ["direction", params.direction, "--direction"],
+        ["confidence", params.confidence, "--confidence"], ["status", params.status, "--status"],
+        ["falsify_if", params.falsify_if, "--falsify-if"], ["reverse_if", params.reverse_if, "--reverse-if"],
+        ["next_review_at", params.next_review_at, "--next-review-at"], ["horizon", params.horizon, "--horizon"],
+      ];
+      for (const [, v, flag] of map) if (v !== undefined && v !== null && v !== "") args.push(flag, String(v));
+      return { content: [{ type: "text", text: await runResearch(ctx, args) }] };
+    },
+  });
+
+  pi.registerTool({
+    name: "research_evidence_add",
+    label: "添加证据",
+    description: "Attach evidence (support/oppose/alternative) to a thesis or event. Content is snapshotted into research/raw with sha256.",
+    parameters: Type.Object({
+      stance: Type.String({ description: "support/oppose/alternative" }),
+      title: Type.String(),
+      thesis_id: Type.Optional(Type.String()),
+      event_id: Type.Optional(Type.String()),
+      url: Type.Optional(Type.String()),
+      excerpt: Type.Optional(Type.String()),
+      content: Type.Optional(Type.String()),
+      published_at: Type.Optional(Type.String()),
+    }),
+    async execute(_id, params, _s, _u, ctx) {
+      const args = ["evidence_add", "--stance", params.stance, "--title", params.title];
+      if (params.thesis_id) args.push("--thesis", params.thesis_id);
+      if (params.event_id) args.push("--event-id", params.event_id);
+      if (params.url) args.push("--url", params.url);
+      if (params.excerpt) args.push("--excerpt", params.excerpt);
+      if (params.content) args.push("--content", params.content);
+      if (params.published_at) args.push("--published-at", params.published_at);
+      return { content: [{ type: "text", text: await runResearch(ctx, args) }] };
+    },
+  });
+
+  pi.registerTool({
+    name: "research_prediction_add",
+    label: "添加预测",
+    description: "Add a settleable prediction for a thesis (baseline, direction, target range, expiry, settlement rule).",
+    parameters: Type.Object({
+      thesis_id: Type.String(),
+      symbol: Type.String(),
+      direction: Type.String({ description: "long/short/neutral" }),
+      expiry: Type.String(),
+      target_low: Type.Optional(Type.Number()),
+      target_high: Type.Optional(Type.Number()),
+      baseline_price: Type.Optional(Type.Number()),
+      baseline_at: Type.Optional(Type.String()),
+      settlement_rule: Type.Optional(Type.String()),
+    }),
+    async execute(_id, params, _s, _u, ctx) {
+      const args = ["prediction_add", "--thesis", params.thesis_id, "--symbol", params.symbol,
+        "--direction", params.direction, "--expiry", params.expiry];
+      const map: [any, string][] = [
+        [params.target_low, "--target-low"], [params.target_high, "--target-high"],
+        [params.baseline_price, "--baseline-price"], [params.baseline_at, "--baseline-at"],
+        [params.settlement_rule, "--settlement-rule"],
+      ];
+      for (const [v, flag] of map) if (v !== undefined && v !== null && v !== "") args.push(flag, String(v));
+      return { content: [{ type: "text", text: await runResearch(ctx, args) }] };
+    },
+  });
+
+  pi.registerTool({
+    name: "research_due",
+    label: "到期复查",
+    description: "List active theses due for review and open predictions past expiry.",
+    parameters: Type.Object({ now: Type.Optional(Type.String()) }),
+    async execute(_id, params, _s, _u, ctx) {
+      const args = ["due"];
+      if (params.now) args.push("--now", params.now);
+      return { content: [{ type: "text", text: await runResearch(ctx, args) }] };
+    },
+  });
+
+  pi.registerTool({
+    name: "research_thesis_list",
+    label: "观点列表",
+    description: "List theses from research.db, optionally filtered by status/symbol/topic.",
+    parameters: Type.Object({
+      status: Type.Optional(Type.String()),
+      symbol: Type.Optional(Type.String()),
+      topic: Type.Optional(Type.String()),
+    }),
+    async execute(_id, params, _s, _u, ctx) {
+      const args = ["thesis_list"];
+      if (params.status) args.push("--status", params.status);
+      if (params.symbol) args.push("--symbol", params.symbol);
+      if (params.topic) args.push("--topic", params.topic);
+      return { content: [{ type: "text", text: await runResearch(ctx, args) }] };
+    },
+  });
+}

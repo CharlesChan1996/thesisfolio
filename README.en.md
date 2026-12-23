@@ -4,7 +4,7 @@
 > Data lake · Backtesting · AI research workbench — Chinese futures / A-shares / indices / ETFs; free AKShare data; Parquet storage.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-![Version](https://img.shields.io/badge/version-0.1.2-blue)
+![Version](https://img.shields.io/badge/version-0.2.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey)
 
 🌐 Project site: <https://charleschan1996.github.io/thesisfolio/en/> · 中文: [README.md](README.md) · AI index: [llms.txt](llms.txt)
@@ -17,11 +17,11 @@ The long-term goal: make the trader's *research judgment* — theses, evidence, 
 
 **Keywords**: AI investment research workbench, quantitative backtesting framework, Chinese futures data, A-share market data, AKShare, Parquet data lake, DuckDB, vn.py (VeighNa), pi coding agent, pi-web, local AI assistant, research memory, open-source quant platform.
 
-## Five capabilities (status in v0.1.2)
+## Five capabilities (status in v0.2.0)
 
-| # | Capability | v0.1.2 | Target release |
+| # | Capability | v0.2.0 | Target release |
 |---|---|---|---|
-| 1 | Remember what you're thinking | chat sessions only | v0.2.0 information classification/index core: SQLite research DB + event/thesis/evidence/prediction + cross-session context |
+| 1 | Remember what you're thinking | ✅ v0.2.0 information classification/index core: SQLite research DB + event/thesis/evidence/prediction + cross-session context | v0.2.1+ experiments/decisions/verification |
 | 2 | Continuously observe the market | manual/one-click data update, real-time quotes, public news-source table | v0.3.0 collector/event dedupe; v0.3.2 interpretation/push; v0.5.0 macro/weather/event data |
 | 3 | Detect which changes affect your judgment | — | v0.3.0 rules/inbox; v0.3.2 proactive push; v0.4.0 deep-research triggers |
 | 4 | Research autonomously, find supporting & opposing evidence | ✅ AI can call market tools, AKShare MCP, web search, Office skills | v0.4.0 deep research/event study + evidence snapshots; v0.4.1 topic knowledge compilation |
@@ -29,7 +29,13 @@ The long-term goal: make the trader's *research judgment* — theses, evidence, 
 
 The goal is not to store chat logs, but to accumulate reusable thesis versions, sourced evidence, settleable predictions, outcomes, and compiled topic knowledge so each session builds on the last.
 
-## What's in v0.1.2
+## What's in v0.2.0
+
+- **SQLite research DB** — `data/research.db` schema v1: observations (news/announcement/macro/weather/market/position/fundamental/note), events + status history, evidence snapshots, versioned theses, predictions, runs, decisions, outcomes, jobs, typed links; FTS5 trigram search with LIKE fallback; unified Asia/Shanghai time fields.
+- **`scripts/research.py`** — ingest/import/classify/event/thesis/evidence/prediction/search/context/ingest-session/due/export/backup JSON CLI.
+- **pi `research` extension + `/research` panel + `research-memory` skill** — research tools, session-start due reminders, `before_agent_start` prior-context injection, session distillation confirmed by the user.
+
+## v0.1.2 baseline features
 
 - **Parquet + DuckDB data lake** — unified schema (`symbol, exchange, interval, datetime, open_price, high_price, low_price, close_price, volume, turnover, open_interest, market, source, adj`), `_overview.json` index, markets: futures main-continuous/contracts, A-shares, indices, ETFs, local CSV/Excel; AKShare (no API key) with Sina fallbacks; `update` for incremental refresh; **`vnpy_duckdb`** read-only adapter auto-loaded by vn.py's `get_database()`.
 - **Tkinter data import wizard** — pick market → tick symbols → pick interval/date range → download; search symbols; import CSV/Excel; one-click update.
@@ -117,7 +123,7 @@ tests/            unit tests
 **Feature-level review document: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)** (review and confirm item by item). Version summary:
 
 - **v0.1.2 (current baseline)** — reproducible research workbench: data lake, `ensure`, vn.py backtest, pi/pi-web, market tools and panels.
-- **v0.2.0** — research information classification and index core (SQLite-first): `data/research.db` schema v1 (observation / event / evidence / thesis+version / run / prediction / outcome / decision / job / link), FTS5, migrations and backup basics; evidence snapshots (URL/fetched_at/sha256); unified time fields; event/reprint dedupe; `scripts/research.py` (ingest/classify/search/thesis/context/ingest-session/due); Context Builder v1; session distillation; pi `research` extension + `/research` panel; one-way Markdown export.
+- **v0.2.0 (current)** — research information classification and index core (SQLite-first, implemented): `data/research.db`, `scripts/research.py`, `/research` panel and `research-memory` skill; `data/research.db` schema v1 (observation / event / evidence / thesis+version / run / prediction / outcome / decision / job / link), FTS5, migrations and backup basics; evidence snapshots (URL/fetched_at/sha256); unified time fields; event/reprint dedupe; `scripts/research.py` (ingest/classify/search/thesis/context/ingest-session/due); Context Builder v1; session distillation; pi `research` extension + `/research` panel; one-way Markdown export.
 - **v0.2.1** — research experiments and hypothesis branches: split a thesis into subquestions; `run` experiment registry with fixed entry/exit/cost/sample/data manifest; JM-001 sample and A–G experiment templates; `experiment_create/list/compare`; report insufficient samples explicitly.
 - **v0.2.2** — verification, four-role decisions and calibration: `verify.py` settles using only post-prediction data; decision records (base rule / user initial / AI independent / user final); shadow tracking for skipped opportunities and optional control group; hit-rate calibration and review.
 - **v0.3.0** — proactive observation engine: lightweight resident Python collector (no LLM) plus `--once`; configurable polling for news/announcements/bars/close tasks; source health monitoring; rule engine (keyword/symbol/threshold/event/indicator); job scheduling/retries; inbox, dedupe/cooldown/quiet hours; sleep catch-up with recorded delay.

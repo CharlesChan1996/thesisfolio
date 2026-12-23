@@ -29,7 +29,7 @@ thesisfolio/  (= dist-src 内容)
    ```bat
    signtool sign /fd sha256 /td sha256 /tr http://timestamp.digicert.com ^
      /f certs\thesisfolio-CodeSign.pfx /p <password> ^
-     installer\output\thesisfolio-Setup-0.1.2-x64.exe
+     installer\output\thesisfolio-Setup-0.2.0-x64.exe
    ```
    > 私钥 `*.pfx` 不入库；官方构建的证书公钥在 `certs/thesisfolio-CodeSign.cer`，用户可通过首次运行向导或 `信任证书.cmd` 导入信任。
 4. 发布：`scripts/release.ps1`（本地打包→签名→SHA256→`gh release create`）。

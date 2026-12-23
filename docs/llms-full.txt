@@ -4,13 +4,13 @@
 > 数据湖 · 回测 · AI 研究工作台 — 期货 / A股 / 指数 / ETF，AKShare 免 Key，Parquet 存储。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-![Version](https://img.shields.io/badge/version-0.1.2-blue)
+![Version](https://img.shields.io/badge/version-0.2.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey)
 
 🌐 项目主页（含中文/English 介绍与 FAQ）：<https://charleschan1996.github.io/thesisfolio/> ·
 English: [README.en.md](README.en.md) · AI 索引: [llms.txt](llms.txt)
 
-**English TL;DR** — thesisfolio is an open-source, AI-augmented investment research workbench for Chinese markets. v0.1.2 patches data correctness and reproducibility on top of v0.1.1, which ships a free-data (AKShare) Parquet data lake with a Tkinter import wizard, a vn.py-based backtesting framework, and a local AI workspace (pi + pi-web) with data tools, watchlist/data panels, office-document skills and web search. Roadmap: a structured research ledger (theses, evidence, decisions, predictions, outcomes) that turns a trader's judgment into an accumulating, verifiable asset.
+**English TL;DR** — thesisfolio is an open-source, AI-augmented investment research workbench for Chinese markets. v0.2.0 adds a SQLite-first research memory (classification, events, theses/evidence/predictions, context and session distillation) on top of the v0.1.x Parquet data lake, vn.py backtesting framework and local AI workspace (pi + pi-web). Roadmap: a structured research ledger (theses, evidence, decisions, predictions, outcomes) that turns a trader's judgment into an accumulating, verifiable asset.
 
 
 ---
@@ -58,17 +58,27 @@ thesisfolio 想做的，是让这套「判断资产」也能像策略和行情�
 
 ### 这个系统的五件事
 
-| # | 目标 | v0.1.2 现状 | 目标版本 |
+| # | 目标 | 现状（v0.2.0） | 目标版本 |
 |---|---|---|---|
-| 1 | **记住你在想什么** | 仅有会话记录 | v0.2.0 信息分类与索引核心：SQLite 研究库 + 事件/观点/证据/预测 + 跨会话 context |
+| 1 | **记住你在想什么** | ✅ v0.2.0 信息分类与索引核心：SQLite 研究库 + 事件/观点/证据/预测 + 跨会话 context | v0.2.1 起扩展实验/决策/验证 |
 | 2 | **持续观察市场发生了什么** | 手动/一键更新行情 + 实时报价 + 公开新闻源表 | v0.3.0 常驻采集/事件去重；v0.3.2 解读与推送；v0.5.0 宏观/天气/事件数据 |
 | 3 | **主动发现哪些变化会影响你的判断** | — | v0.3.0 规则匹配/inbox；v0.3.2 主动推送；v0.4.0 触发深度研究 |
 | 4 | **自主开展研究，寻找支持证据和反证** | ✅ AI 可自主调用行情工具、AKShare 全接口 MCP、网页搜索、Office 技能 | v0.4.0 深度研究/事件研究 + 证据快照；v0.4.1 主题知识编译 |
 | 5 | **用未来的市场表现检验过去的判断** | 策略回测已具备 | v0.2.2 验证/四类决策/校准；v0.6.1 复盘反哺知识 |
 
-> v0.1.2 是「AI 辅助投研执行台」；接下来按 [路线图](docs/roadmap.md) 把会话、研究、观察和验证沉淀为可复用资产。
+> v0.2.0 已补上研究信息分类、索引与跨会话记忆；接下来按 [路线图](docs/roadmap.md) 推进实验、验证、主动监听与知识融合。
 
 ---
+
+## v0.2.0 新增：研究信息分类与索引
+
+- **SQLite 研究库**：`data/research.db`（SQLite + FTS5，trigram 中文检索 + <3 字 LIKE 兜底），schema v1：`observation`（news/announcement/macro/weather/market/position/fundamental/note）、`event`、`event_observation`、`event_history`、`evidence`、`thesis` + `thesis_version`、`run`、`prediction`、`outcome`、`decision`、`job`、`link`、`session_note`
+- **证据快照与时间语义**：`research/raw/<sha256>.md`、`occurred_at / published_at / first_seen_at / analyzed_at / tradable_at / outcome_at`（Asia/Shanghai）
+- **事件模型**：同事件转载归并为一个 event，保留全部 observation；状态机 `rumor/reported/confirmed/implementing/revised/closed` + 版本时间线
+- **观点/证据/预测**：thesis 必须填写可证伪条件；修订必须写 reason，只追加版本；evidence 支持 `support/oppose/alternative`
+- **`scripts/research.py` CLI**：`init / ingest / import / classify / event_show / event_update / thesis_create / thesis_revise / thesis_list / thesis_show / evidence_add / prediction_add / search / context / ingest-session / due / export / backup`
+- **Context Builder + 会话沉淀**：按问题/标的/主题召回旧观点/事件/证据/反证；`ingest-session` 需确认后应用候选变更
+- **pi 集成**：`research` 扩展工具、`/research` 面板、`session_start` 到期提醒、`before_agent_start` 自动注入旧观点上下文；`research-memory` skill
 
 ## v0.1.2 已具备的能力
 
@@ -132,6 +142,10 @@ python\python.exe -X utf8 scripts\data_import.py status
 
 python\python.exe -X utf8 scripts\quant_api.py bars RB0 --limit 30
 python\python.exe -X utf8 scripts\quant_api.py quote 600519 000300 RB0
+
+python\python.exe -X utf8 scripts\research.py thesis_create --title "焦煤底部反转假说" --symbol JM --topic 焦煤 --direction long --confidence 60 --falsify-if "日线收盘跌破 3000"
+python\python.exe -X utf8 scripts\research.py context --question "焦煤现在还能做多吗"
+python\python.exe -X utf8 scripts\research.py search "焦煤"
 
 python\python.exe -X utf8 scripts\data_import.py ensure --config configs\examples\sma_1m.toml  # 按配置检查/补齐数据
 python\python.exe -X utf8 scripts\run_backtest.py configs\examples\sma_daily.toml --ensure-data  # 最小日线示例（缺数据自动补齐）
@@ -208,7 +222,7 @@ python scripts/data_wizard.py        # 图形数据导入向导（需 tkinter）
 **功能点级 review 主文档：[docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)**（按版本逐条确认后推进）。版本摘要：
 
 - **v0.1.2（当前基线）** — 可复现的研究执行台：数据湖 + `ensure` + vn.py 回测 + pi/pi-web + 行情工具面板。
-- **v0.2.0** — 研究信息分类与索引核心（SQLite-first）：`data/research.db` schema v1（observation / event / evidence / thesis+version / run / prediction / outcome / decision / job / link）、FTS5、迁移与备份基础；证据快照（URL/fetched_at/sha256）；统一时间字段；事件/转载去重；`scripts/research.py`（ingest/classify/search/thesis/context/ingest-session/due）；Context Builder v1；会话沉淀；pi `research` 扩展 + `/research` 面板；Markdown 单向导出。
+- **v0.2.0（当前）** — 研究信息分类与索引核心（SQLite-first）：`data/research.db` schema v1（observation / event / evidence / thesis+version / run / prediction / outcome / decision / job / link）、FTS5、备份基础；证据快照（URL/fetched_at/sha256）；统一时间字段；事件/转载去重；`scripts/research.py`（ingest/import/classify/search/thesis/context/ingest-session/due/export/backup）；Context Builder v1；会话沉淀；pi `research` 扩展 + `/research` 面板；`research-memory` skill；Markdown 单向导出。
 - **v0.2.1** — 研究实验与假设分支：thesis 拆子问题；`run` 实验注册表（固定入场/离场/成本/样本/数据 manifest）；JM-001 样例与 A–G 实验模板；`experiment_create/list/compare`；样本不足明确报告。
 - **v0.2.2** — 判断验证、四类决策与校准：`verify.py` 只用预测时点之后数据结算；决策记录（基础规则/我的初判/AI 独立判断/我的终判）；放弃机会影子跟踪与可选对照组；命中率校准与复盘。
 - **v0.3.0** — 主动监听引擎：轻量 Python collector 常驻（不含 LLM）与 `--once` 模式；新闻/公告/K 线/收盘任务可配频率；源健康监测；规则引擎（关键词/标的/阈值/事件/指标）；job 调度/重试；inbox、去重/冷却/安静时段；休眠恢复补采记录延迟。
@@ -254,7 +268,7 @@ A: 不支持。本项目仅用于研究与回测，不含实盘下单/券商接�
 A: v0.1.1 安装包是 Windows 10/11 x64（Inno Setup 单 exe，自签名）；核心 Python 代码与数据脚本在 macOS/Linux 也可源码运行（需自行安装依赖与 pi-web）。
 
 **Q: 五件事（记住想法 / 持续观察 / 影响判断 / 自主研究 / 未来验证）现在都能用吗？**
-A: v0.1.2 已具备"自主调用工具开展研究"（第 4 件）以及数据、回测、AI 工作台；接下来按 v0.2.0 信息分类与索引核心、v0.2.1 研究实验、v0.2.2 判断验证/四类决策、v0.3.0–v0.3.2 主动监听/三页/推送、v0.4.0–v0.4.1 深度研究/主题知识、v0.5.0–v0.5.1 领域数据/场景模板、v0.6.0–v0.6.1 知识融合/校准反哺逐步补齐。逐条功能点见 [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)。
+A: v0.2.0 已具备"记住你在想什么"（第 1 件，研究信息分类/索引/跨会话 context）和"自主调用工具开展研究"（第 4 件）以及数据、回测、AI 工作台；接下来按 v0.2.1 研究实验、v0.2.2 判断验证/四类决策、v0.3.0–v0.3.2 主动监听/三页/推送、v0.4.0–v0.4.1 深度研究/主题知识、v0.5.0–v0.5.1 领域数据/场景模板、v0.6.0–v0.6.1 知识融合/校准反哺逐步补齐。逐条功能点见 [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)。
 
 **Q: 行情数据怎么更新？**
 A: 双击 `更新数据.cmd`，或运行 `python/python.exe -X utf8 scripts/data_import.py update`；也可在 pi-web 里输入 `/data` 面板一键更新。
@@ -282,7 +296,7 @@ A: 数据来自 AKShare 及其公开数据源（东财、新浪等），版权�
 > Data lake · Backtesting · AI research workbench — Chinese futures / A-shares / indices / ETFs; free AKShare data; Parquet storage.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-![Version](https://img.shields.io/badge/version-0.1.2-blue)
+![Version](https://img.shields.io/badge/version-0.2.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey)
 
 🌐 Project site: <https://charleschan1996.github.io/thesisfolio/en/> · 中文: [README.md](README.md) · AI index: [llms.txt](llms.txt)
@@ -295,11 +309,11 @@ The long-term goal: make the trader's *research judgment* — theses, evidence, 
 
 **Keywords**: AI investment research workbench, quantitative backtesting framework, Chinese futures data, A-share market data, AKShare, Parquet data lake, DuckDB, vn.py (VeighNa), pi coding agent, pi-web, local AI assistant, research memory, open-source quant platform.
 
-## Five capabilities (status in v0.1.2)
+## Five capabilities (status in v0.2.0)
 
-| # | Capability | v0.1.2 | Target release |
+| # | Capability | v0.2.0 | Target release |
 |---|---|---|---|
-| 1 | Remember what you're thinking | chat sessions only | v0.2.0 information classification/index core: SQLite research DB + event/thesis/evidence/prediction + cross-session context |
+| 1 | Remember what you're thinking | ✅ v0.2.0 information classification/index core: SQLite research DB + event/thesis/evidence/prediction + cross-session context | v0.2.1+ experiments/decisions/verification |
 | 2 | Continuously observe the market | manual/one-click data update, real-time quotes, public news-source table | v0.3.0 collector/event dedupe; v0.3.2 interpretation/push; v0.5.0 macro/weather/event data |
 | 3 | Detect which changes affect your judgment | — | v0.3.0 rules/inbox; v0.3.2 proactive push; v0.4.0 deep-research triggers |
 | 4 | Research autonomously, find supporting & opposing evidence | ✅ AI can call market tools, AKShare MCP, web search, Office skills | v0.4.0 deep research/event study + evidence snapshots; v0.4.1 topic knowledge compilation |
@@ -307,7 +321,13 @@ The long-term goal: make the trader's *research judgment* — theses, evidence, 
 
 The goal is not to store chat logs, but to accumulate reusable thesis versions, sourced evidence, settleable predictions, outcomes, and compiled topic knowledge so each session builds on the last.
 
-## What's in v0.1.2
+## What's in v0.2.0
+
+- **SQLite research DB** — `data/research.db` schema v1: observations (news/announcement/macro/weather/market/position/fundamental/note), events + status history, evidence snapshots, versioned theses, predictions, runs, decisions, outcomes, jobs, typed links; FTS5 trigram search with LIKE fallback; unified Asia/Shanghai time fields.
+- **`scripts/research.py`** — ingest/import/classify/event/thesis/evidence/prediction/search/context/ingest-session/due/export/backup JSON CLI.
+- **pi `research` extension + `/research` panel + `research-memory` skill** — research tools, session-start due reminders, `before_agent_start` prior-context injection, session distillation confirmed by the user.
+
+## v0.1.2 baseline features
 
 - **Parquet + DuckDB data lake** — unified schema (`symbol, exchange, interval, datetime, open_price, high_price, low_price, close_price, volume, turnover, open_interest, market, source, adj`), `_overview.json` index, markets: futures main-continuous/contracts, A-shares, indices, ETFs, local CSV/Excel; AKShare (no API key) with Sina fallbacks; `update` for incremental refresh; **`vnpy_duckdb`** read-only adapter auto-loaded by vn.py's `get_database()`.
 - **Tkinter data import wizard** — pick market → tick symbols → pick interval/date range → download; search symbols; import CSV/Excel; one-click update.
@@ -395,7 +415,7 @@ tests/            unit tests
 **Feature-level review document: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)** (review and confirm item by item). Version summary:
 
 - **v0.1.2 (current baseline)** — reproducible research workbench: data lake, `ensure`, vn.py backtest, pi/pi-web, market tools and panels.
-- **v0.2.0** — research information classification and index core (SQLite-first): `data/research.db` schema v1 (observation / event / evidence / thesis+version / run / prediction / outcome / decision / job / link), FTS5, migrations and backup basics; evidence snapshots (URL/fetched_at/sha256); unified time fields; event/reprint dedupe; `scripts/research.py` (ingest/classify/search/thesis/context/ingest-session/due); Context Builder v1; session distillation; pi `research` extension + `/research` panel; one-way Markdown export.
+- **v0.2.0 (current)** — research information classification and index core (SQLite-first, implemented): `data/research.db`, `scripts/research.py`, `/research` panel and `research-memory` skill; `data/research.db` schema v1 (observation / event / evidence / thesis+version / run / prediction / outcome / decision / job / link), FTS5, migrations and backup basics; evidence snapshots (URL/fetched_at/sha256); unified time fields; event/reprint dedupe; `scripts/research.py` (ingest/classify/search/thesis/context/ingest-session/due); Context Builder v1; session distillation; pi `research` extension + `/research` panel; one-way Markdown export.
 - **v0.2.1** — research experiments and hypothesis branches: split a thesis into subquestions; `run` experiment registry with fixed entry/exit/cost/sample/data manifest; JM-001 sample and A–G experiment templates; `experiment_create/list/compare`; report insufficient samples explicitly.
 - **v0.2.2** — verification, four-role decisions and calibration: `verify.py` settles using only post-prediction data; decision records (base rule / user initial / AI independent / user final); shadow tracking for skipped opportunities and optional control group; hit-rate calibration and review.
 - **v0.3.0** — proactive observation engine: lightweight resident Python collector (no LLM) plus `--once`; configurable polling for news/announcements/bars/close tasks; source health monitoring; rule engine (keyword/symbol/threshold/event/indicator); job scheduling/retries; inbox, dedupe/cooldown/quiet hours; sleep catch-up with recorded delay.
@@ -447,7 +467,8 @@ Research and education only — not investment advice; no live trading. Market d
 | 数据导入、更新、`ensure` | `scripts/data_import.py` |
 | 回测入口、数据预检查、`--ensure-data` | `scripts/run_backtest.py` |
 | AI 查询数据入口（JSON/文本） | `scripts/quant_api.py` |
-| pi 工具、面板、skills | `pi/thesisfolio/` |
+| 研究信息分类/索引/事件/观点/证据/预测/context | `thesisfolio/research_store.py`、`scripts/research.py`（`data/research.db` + `research/`） |
+| pi 工具、面板、skills | `pi/thesisfolio/`（含 `research` 扩展与 `research-memory` skill） |
 | vn.py 只读 Parquet 适配器 | `vnpy_duckdb/` |
 | 示例策略与配置 | `strategies/`、`configs/examples/` |
 | 历史海龟配置（需自带主连数据） | `configs/backtests/legacy/` |
@@ -524,9 +545,10 @@ python scripts/check_env.py
 4. 未确认的条目不实现；确认后新增/修改代码必须带测试和验收记录。
 5. 每个版本完成时更新 `CHANGELOG.md`、`docs/roadmap.md`、本文件状态。
 
-## 当前基线：v0.1.2
+## 当前基线：v0.2.0
 
-已完成：数据湖 + `ensure` 工作流 + vn.py 回测 + pi/pi-web + 行情工具/面板 + AGENTS.md + 统一 thesisfolio 命名。
+v0.1.2：数据湖 + `ensure` 工作流 + vn.py 回测 + pi/pi-web + 行情工具/面板 + AGENTS.md + 统一 thesisfolio 命名。
+v0.2.0（2026-12-23 ✅）：研究信息分类与索引核心（SQLite-first）— schema v1、事件/转载去重、观点/证据/预测版本化、Context Builder、会话沉淀、CLI、pi `research` 扩展、`/research` 面板、`research-memory` skill；31 tests passed。
 
 ---
 
@@ -534,43 +556,45 @@ python scripts/check_env.py
 
 目标：用户通过 AKShare 自己获取行情（走现有 `data_import.py` / `ensure`），产品负责把用户在会话和研究中产生的信息**分门别类放到统一研究库，并建立可检索索引**。不迁移旧本地工作区/私有数据库；不要求用户使用 PostgreSQL。
 
-- [ ] **0.2.0-01 信息分类体系与 SQLite schema v1**
+- [x] **0.2.0-01 信息分类体系与 SQLite schema v1**
   - 明确分类：`observation`（news/announcement/macro/weather/market/position/fundamental/note）、`event`、`evidence`、`thesis + thesis_version`、`run`、`prediction`、`outcome`、`decision`、`job`、`link`（topic 主题页作为派生视图）
   - `data/research.db`（SQLite + FTS5）：表、索引、schema 版本表、迁移脚本、备份/恢复基础
   - 时间字段：`occurred_at / published_at / first_seen_at / analyzed_at / decided_at / tradable_at / outcome_at`（Asia/Shanghai）
   - 证据快照：`research/raw/` 保存 URL、标题、抓取时间、原文片段、sha256；同内容哈希去重
   - 待确认：分类枚举、字段、event 状态（`rumor/reported/confirmed/implementing/revised/closed`）
-- [ ] **0.2.0-02 信息录入与导入（用户自己的数据）**
+- [x] **0.2.0-02 信息录入与导入（用户自己的数据）**
   - 录入用户观点/笔记/新闻链接/公告/宏观/持仓/产业观察，自动归类到对应表；行情引用现有 Parquet 数据湖（`data_manifest`）
   - 支持导入本地 CSV/Markdown 笔记到指定分类（用户自己的资料）；AKShare 拉取仍走 `data_import.py ensure`
   - 验收：任选一条新闻/笔记可归入 observation/evidence/event 并通过分类、标的、主题、时间、关键词检索
   - 待确认：首批可导入的信息类型与目录约定
-- [ ] **0.2.0-03 事件模型与新闻去重 v1**
+- [x] **0.2.0-03 事件模型与新闻去重 v1**
   - 同一事件的多条转载归类到一个 event；event 状态机与时间线；保留全部 observation
   - 规则去重（URL 规范 + 内容哈希 + 标题相似）；LLM 语义去重后续按需
   - 验收：7 条转载新闻可归并为 1 个 event，保留每条来源与时间
-- [ ] **0.2.0-04 观点/证据/预测版本化**
+- [x] **0.2.0-04 观点/证据/预测版本化**
   - thesis 字段：id、标题、标的/主题、方向、置信度、期限、可证伪条件、反向条件、`next_review_at`、状态、父问题/子问题
   - evidence 支持/反证/替代解释；prediction 字段（标的、基准时点/价格、方向、目标区间、到期日、结算口径）
   - 旧版本只追加不修改；Markdown 单向导出（不是第二写入口）
-- [ ] **0.2.0-05 `scripts/research.py` CLI**
+- [x] **0.2.0-05 `scripts/research.py` CLI**
   - 子命令：`ingest / classify / thesis_create / thesis_revise / thesis_list / thesis_show / event_show / search / context / ingest-session / due`
   - 统一 JSON 输出，供 pi 扩展与脚本复用；业务逻辑不写进 TypeScript
   - 待确认：CLI 字段格式与批量导入格式
-- [ ] **0.2.0-06 检索索引、Context Builder v1**
+- [x] **0.2.0-06 检索索引、Context Builder v1**
   - 检索：FTS5 + 分类/标的/主题/时间过滤 + link 关系；暂不上 embedding/图谱
   - 输入问题/标的/主题 → 精简 Research Brief：旧 thesis（含结果）、events/evidence、未决问题、冲突、建议继承/修订/推翻/新增
   - 验收：用户自己 AKShare 取数并录入信息后，第二次相关提问能自动带出旧观点/事件/证据并标注来源与冲突
-- [ ] **0.2.0-07 会话沉淀（ingest-session）**
+- [x] **0.2.0-07 会话沉淀（ingest-session）**
   - 读取会话摘要 → 提取候选 observation/event/evidence/thesis 版本/待研究问题 → `pi-ask-user` 确认 → 入库 + 引用原 session
   - 不把完整聊天记录复制进知识库
   - 待确认：会话结束自动提示 vs 用户说“沉淀一下”触发
-- [ ] **0.2.0-08 pi `research` 扩展与 `/research` 面板**
+- [x] **0.2.0-08 pi `research` 扩展与 `/research` 面板**
   - 工具：`thesis_create/update`、`event_search`、`context_search`、`due` 等（薄封装 `research.py`）
   - 面板：按分类浏览 observation/event/thesis/evidence 与待复查项；`session_start` / `before_agent_start` 注入提醒与旧观点
   - 待确认：第一版是否需要面板，还是先用工具 + CLI
 
-**v0.2.0 验收**：用户用 AKShare 取数后，信息能按分类入库并检索；能完成“提出想法 → 存为 thesis/evidence → 下次相关提问自动带出旧内容 → 沉淀会话生成新版本”的闭环。
+**v0.2.0 验收（2026-12-23 ✅）**：用户用 AKShare 取数后，信息能按分类入库并检索；能完成“提出想法 → 存为 thesis/evidence → 下次相关提问自动带出旧内容 → 沉淀会话生成新版本”的闭环。
+
+实现位置：`thesisfolio/research_store.py`、`scripts/research.py`、`pi/thesisfolio/extensions/research.ts`、`pi/thesisfolio/web/research-card.ts`、`pi/thesisfolio/skills/research-memory/`；测试 `tests/test_research.py`（31 passed）。
 
 ## v0.2.1 — 研究实验与假设分支
 
@@ -1084,7 +1108,7 @@ Event 状态建议：`rumor / reported / confirmed / implementing / revised / cl
 | 版本 | 主题 | 核心交付 | 验收标准 |
 |---|---|---|---|
 | **v0.1.2**（当前基线） | 可复现的研究执行台 | 数据正确性与复现性补丁；Parquet 数据湖；`ensure` 数据工作流；vn.py 回测；pi/pi-web 工作台；行情工具与面板；统一 thesisfolio 命名 | 导入 1m 数据 → 双均线回测可跑通；缺数据回测前报错并可自动补齐 |
-| **v0.2.0** | 研究信息分类与索引核心（SQLite-first） | `data/research.db` schema v1（observation/event/evidence/thesis+version/run/prediction/outcome/decision/job/link）、FTS5、schema 迁移与备份基础；证据快照 `research/raw/`（URL/fetched_at/sha256）；时间字段 `occurred_at/published_at/first_seen_at/analyzed_at/decided_at/tradable_at/outcome_at`；事件模型与转载去重；`scripts/research.py`（ingest/classify/search/thesis_create/revise/list/show/event_show/context/ingest-session/due）；Context Builder v1；会话沉淀；pi `research` 扩展与 `/research` 面板；Markdown 单向导出 | 用户用 AKShare 取数并录入信息后可按分类入库与检索；第二次问相关问题自动引用旧 thesis/event/evidence，明确继承/修订/推翻/新增；7 条转载归并为 1 个 event；旧版本只追加 |
+| **v0.2.0** ✅ | 研究信息分类与索引核心（SQLite-first） | `data/research.db` schema v1（observation/event/evidence/thesis+version/run/prediction/outcome/decision/job/link）、FTS5、schema 迁移与备份基础；证据快照 `research/raw/`（URL/fetched_at/sha256）；时间字段 `occurred_at/published_at/first_seen_at/analyzed_at/decided_at/tradable_at/outcome_at`；事件模型与转载去重；`scripts/research.py`（ingest/classify/search/thesis_create/revise/list/show/event_show/context/ingest-session/due）；Context Builder v1；会话沉淀；pi `research` 扩展与 `/research` 面板；Markdown 单向导出 | 用户用 AKShare 取数并录入信息后可按分类入库与检索；第二次问相关问题自动引用旧 thesis/event/evidence，明确继承/修订/推翻/新增；7 条转载归并为 1 个 event；旧版本只追加 |
 | **v0.2.1** | 研究实验与假设分支 | thesis 拆分子问题；`run` 实验注册表（固定入场/离场/成本/样本/区间/数据 manifest）；`experiment_create/list/compare`；JM-001 样例与 A–G 实验模板；实验与 `run_backtest.py` 衔接；记录已尝试版本，样本不足明确报告 | JM-001 可拆 5 个子问题；A–G 使用同一评估规范创建/比较/归档；重复运行可追溯 |
 | **v0.2.2** | 判断验证、四类决策与校准 | `prediction`/`outcome`；`scripts/verify.py` 只用预测时点之后数据结算；四类决策（基础规则 / 我的初判 / AI 独立判断 / 我的终判）与放弃机会影子跟踪、可选对照组；命中率、按信心/品种/主题校准；周/月复盘 Markdown | 一条机会保存四类决策 → 到期/放弃后仍有 outcome → 生成 AI vs 人工 vs 基础规则对比复盘；前视被拒绝 |
 | **v0.3.0** | 主动监听引擎（常驻 collector，不含 LLM） | `scripts/observe.py --daemon/--once` 轻量 Python 常驻采集（快讯 2–5 分钟、产业 15–60 分钟、公告按习惯、收盘任务）；源健康监测；规则引擎（关键词/标的/阈值/事件/指标）；`job` 调度与重试；写 `research/inbox/` 与 observations；去重/冷却/安静时段；休眠恢复补采并记录延迟；事件演化 | 关闭工作台后 collector 照常运行；新事件只生成 1 条去重 inbox；休眠恢复补采并显示延迟；无 LLM 全量调用 |

@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.2.0] - 2026-12-23
+
+研究信息分类与索引核心（SQLite-first）。
+
+### 新增
+- **研究数据库**：`data/research.db`（SQLite + FTS5 / trigram，<3 字中文查询自动 LIKE 兜底），schema v1：observation（news/announcement/macro/weather/market/position/fundamental/note）、event、event_observation、event_history、evidence、thesis + thesis_version、run、prediction、outcome、decision、job、link、session_note；schema 版本与备份基础。
+- **证据快照**：`research/raw/<sha256前缀>.md`（标题/URL/fetched_at/sha256 + 原文），同内容哈希去重；`research/exports/` 单向导出观点 Markdown。
+- **统一时间语义**：`occurred_at / published_at / first_seen_at / analyzed_at / tradable_at / outcome_at`，统一 Asia/Shanghai ISO 时间。
+- **事件模型与转载去重**：同一事件的多条新闻归并为一个 event，保留全部 observation；event 状态机 `rumor/reported/confirmed/implementing/revised/closed` + 时间线历史；状态更新追加版本。
+- **观点/证据/预测版本化**：thesis 需可证伪条件（falsify_if）；修订必须填 reason，只追加新版本不覆盖旧版本；evidence 支持 support/oppose/alternative；prediction 可结算字段。
+- **`scripts/research.py` CLI**：`init / ingest / import / classify / event_show / event_update / thesis_create / thesis_revise / thesis_list / thesis_show / evidence_add / prediction_add / search / context / ingest-session / due / export / backup`，统一 JSON 输出。
+- **Context Builder v1**：按中文问题/标的/主题召回旧 thesis、事件、证据、反证与预测，返回 Research Brief（含继承/修订/推翻/新增提示）。
+- **会话沉淀**：`ingest-session` 需用户确认（`--yes`）后应用候选变更（observation/thesis_create/thesis_revise/evidence_add/prediction_add/event_update），不复制完整聊天记录。
+- **pi `research` 扩展**：`research_context`、`research_search`、`research_ingest`、`research_thesis_create`、`research_thesis_update`、`research_evidence_add`、`research_prediction_add`、`research_due`、`research_thesis_list` 工具；`/research` 面板（待复查/活跃观点/事件）；`session_start` 到期提醒、`before_agent_start` 自动注入旧观点/证据上下文。
+- **`research-memory` skill**：指导 AI 写可证伪观点、关联证据/事件、先检索再回答、用户确认后修订/沉淀。
+
+### 验收
+- `python -m pytest tests -q`：31 passed（新增 `tests/test_research.py` 覆盖分类/检索/事件归并/观点版本/证据快照/预测/context/会话沉淀/CLI/导入/备份）。
+- 实际 CLI 验收：创建观点 → 录入新闻并归入 event → 添加反证与预测 → 修订新版本 → 第二次提问 context 召回旧观点/反证 → 导出 Markdown → due 复查。
+
 ## [0.1.2] - 2026-12-22
 
 数据正确性与仓库可复现性补丁。

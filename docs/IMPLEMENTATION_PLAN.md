@@ -17,9 +17,10 @@
 4. 未确认的条目不实现；确认后新增/修改代码必须带测试和验收记录。
 5. 每个版本完成时更新 `CHANGELOG.md`、`docs/roadmap.md`、本文件状态。
 
-## 当前基线：v0.1.2
+## 当前基线：v0.2.0
 
-已完成：数据湖 + `ensure` 工作流 + vn.py 回测 + pi/pi-web + 行情工具/面板 + AGENTS.md + 统一 thesisfolio 命名。
+v0.1.2：数据湖 + `ensure` 工作流 + vn.py 回测 + pi/pi-web + 行情工具/面板 + AGENTS.md + 统一 thesisfolio 命名。
+v0.2.0（2026-12-23 ✅）：研究信息分类与索引核心（SQLite-first）— schema v1、事件/转载去重、观点/证据/预测版本化、Context Builder、会话沉淀、CLI、pi `research` 扩展、`/research` 面板、`research-memory` skill；31 tests passed。
 
 ---
 
@@ -27,43 +28,45 @@
 
 目标：用户通过 AKShare 自己获取行情（走现有 `data_import.py` / `ensure`），产品负责把用户在会话和研究中产生的信息**分门别类放到统一研究库，并建立可检索索引**。不迁移旧本地工作区/私有数据库；不要求用户使用 PostgreSQL。
 
-- [ ] **0.2.0-01 信息分类体系与 SQLite schema v1**
+- [x] **0.2.0-01 信息分类体系与 SQLite schema v1**
   - 明确分类：`observation`（news/announcement/macro/weather/market/position/fundamental/note）、`event`、`evidence`、`thesis + thesis_version`、`run`、`prediction`、`outcome`、`decision`、`job`、`link`（topic 主题页作为派生视图）
   - `data/research.db`（SQLite + FTS5）：表、索引、schema 版本表、迁移脚本、备份/恢复基础
   - 时间字段：`occurred_at / published_at / first_seen_at / analyzed_at / decided_at / tradable_at / outcome_at`（Asia/Shanghai）
   - 证据快照：`research/raw/` 保存 URL、标题、抓取时间、原文片段、sha256；同内容哈希去重
   - 待确认：分类枚举、字段、event 状态（`rumor/reported/confirmed/implementing/revised/closed`）
-- [ ] **0.2.0-02 信息录入与导入（用户自己的数据）**
+- [x] **0.2.0-02 信息录入与导入（用户自己的数据）**
   - 录入用户观点/笔记/新闻链接/公告/宏观/持仓/产业观察，自动归类到对应表；行情引用现有 Parquet 数据湖（`data_manifest`）
   - 支持导入本地 CSV/Markdown 笔记到指定分类（用户自己的资料）；AKShare 拉取仍走 `data_import.py ensure`
   - 验收：任选一条新闻/笔记可归入 observation/evidence/event 并通过分类、标的、主题、时间、关键词检索
   - 待确认：首批可导入的信息类型与目录约定
-- [ ] **0.2.0-03 事件模型与新闻去重 v1**
+- [x] **0.2.0-03 事件模型与新闻去重 v1**
   - 同一事件的多条转载归类到一个 event；event 状态机与时间线；保留全部 observation
   - 规则去重（URL 规范 + 内容哈希 + 标题相似）；LLM 语义去重后续按需
   - 验收：7 条转载新闻可归并为 1 个 event，保留每条来源与时间
-- [ ] **0.2.0-04 观点/证据/预测版本化**
+- [x] **0.2.0-04 观点/证据/预测版本化**
   - thesis 字段：id、标题、标的/主题、方向、置信度、期限、可证伪条件、反向条件、`next_review_at`、状态、父问题/子问题
   - evidence 支持/反证/替代解释；prediction 字段（标的、基准时点/价格、方向、目标区间、到期日、结算口径）
   - 旧版本只追加不修改；Markdown 单向导出（不是第二写入口）
-- [ ] **0.2.0-05 `scripts/research.py` CLI**
+- [x] **0.2.0-05 `scripts/research.py` CLI**
   - 子命令：`ingest / classify / thesis_create / thesis_revise / thesis_list / thesis_show / event_show / search / context / ingest-session / due`
   - 统一 JSON 输出，供 pi 扩展与脚本复用；业务逻辑不写进 TypeScript
   - 待确认：CLI 字段格式与批量导入格式
-- [ ] **0.2.0-06 检索索引、Context Builder v1**
+- [x] **0.2.0-06 检索索引、Context Builder v1**
   - 检索：FTS5 + 分类/标的/主题/时间过滤 + link 关系；暂不上 embedding/图谱
   - 输入问题/标的/主题 → 精简 Research Brief：旧 thesis（含结果）、events/evidence、未决问题、冲突、建议继承/修订/推翻/新增
   - 验收：用户自己 AKShare 取数并录入信息后，第二次相关提问能自动带出旧观点/事件/证据并标注来源与冲突
-- [ ] **0.2.0-07 会话沉淀（ingest-session）**
+- [x] **0.2.0-07 会话沉淀（ingest-session）**
   - 读取会话摘要 → 提取候选 observation/event/evidence/thesis 版本/待研究问题 → `pi-ask-user` 确认 → 入库 + 引用原 session
   - 不把完整聊天记录复制进知识库
   - 待确认：会话结束自动提示 vs 用户说“沉淀一下”触发
-- [ ] **0.2.0-08 pi `research` 扩展与 `/research` 面板**
+- [x] **0.2.0-08 pi `research` 扩展与 `/research` 面板**
   - 工具：`thesis_create/update`、`event_search`、`context_search`、`due` 等（薄封装 `research.py`）
   - 面板：按分类浏览 observation/event/thesis/evidence 与待复查项；`session_start` / `before_agent_start` 注入提醒与旧观点
   - 待确认：第一版是否需要面板，还是先用工具 + CLI
 
-**v0.2.0 验收**：用户用 AKShare 取数后，信息能按分类入库并检索；能完成“提出想法 → 存为 thesis/evidence → 下次相关提问自动带出旧内容 → 沉淀会话生成新版本”的闭环。
+**v0.2.0 验收（2026-12-23 ✅）**：用户用 AKShare 取数后，信息能按分类入库并检索；能完成“提出想法 → 存为 thesis/evidence → 下次相关提问自动带出旧内容 → 沉淀会话生成新版本”的闭环。
+
+实现位置：`thesisfolio/research_store.py`、`scripts/research.py`、`pi/thesisfolio/extensions/research.ts`、`pi/thesisfolio/web/research-card.ts`、`pi/thesisfolio/skills/research-memory/`；测试 `tests/test_research.py`（31 passed）。
 
 ## v0.2.1 — 研究实验与假设分支
 

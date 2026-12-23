@@ -1,17 +1,22 @@
 {
   "name": "thesisfolio-tools",
-  "version": "0.1.2",
-  "description": "thesisfolio tools for pi: Parquet data lake tools, watchlist panel, data panel, office skills",
+  "version": "0.2.0",
+  "description": "thesisfolio tools for pi: data lake tools, research memory, watchlist/data/research panels, office skills",
   "type": "module",
   "license": "MIT",
-  "keywords": ["pi-package"],
+  "keywords": [
+    "pi-package"
+  ],
   "pi": {
     "extensions": [
       "./extensions/quant-tools.ts",
       "./extensions/watchlist.ts",
-      "./extensions/data-panel.ts"
+      "./extensions/data-panel.ts",
+      "./extensions/research.ts"
     ],
-    "skills": ["./skills"]
+    "skills": [
+      "./skills"
+    ]
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
