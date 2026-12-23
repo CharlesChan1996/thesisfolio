@@ -26,6 +26,9 @@ SetupLogging=yes
 [Files]
 Source: "..\dist-src\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[Dirs]
+Name: "{app}\data"; Flags: uninsneveruninstall
+
 [Icons]
 Name: "{group}\数据导入向导"; Filename: "{app}\数据导入向导.cmd"; WorkingDir: "{app}"
 Name: "{group}\启动量化工作台 (pi-web)"; Filename: "{app}\启动量化工作台.cmd"; WorkingDir: "{app}"

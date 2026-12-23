@@ -26,15 +26,36 @@ if (-not (Test-Path (Join-Path $root 'VERSION')) -or ((Get-Content (Join-Path $r
 
 if (-not $SkipBuild) {
   if (-not (Test-Path $DistSrc)) { throw "dist-src not found: $DistSrc (see installer/README.md)" }
+  # clean stale repo sources / old package names before copying (keep python, runtime, pi-agent runtime)
+  foreach ($d in 'thesisfolio','quantstudio','strategies','configs','reference','scripts','config','certs','research_desk','data') {
+    $target = Join-Path $DistSrc $d
+    if (Test-Path $target) { Remove-Item $target -Recurse -Force }
+  }
+  Get-ChildItem -Path $DistSrc -Filter '*.cmd' -File -ErrorAction SilentlyContinue | Remove-Item -Force
+  if (Test-Path (Join-Path $DistSrc 'pi-agent\packages\quantstudio')) {
+    Remove-Item (Join-Path $DistSrc 'pi-agent\packages\quantstudio') -Recurse -Force
+  }
+  if (Test-Path (Join-Path $DistSrc 'pi-agent\packages\thesisfolio')) {
+    Remove-Item (Join-Path $DistSrc 'pi-agent\packages\thesisfolio') -Recurse -Force
+  }
+  foreach ($f in @('pi-agent\auth.json','pi-agent\sessions')) {
+    $target = Join-Path $DistSrc $f
+    if (Test-Path $target) { Remove-Item $target -Recurse -Force }
+  }
   # copy repo sources into dist-src (same layout as installed app)
   foreach ($d in 'thesisfolio','strategies','configs','reference','scripts','config','certs','research_desk') {
     Copy-Item (Join-Path $root $d) (Join-Path $DistSrc $d) -Recurse -Force
   }
   New-Item -ItemType Directory -Force -Path (Join-Path $DistSrc '.vntrader') | Out-Null
+  New-Item -ItemType Directory -Force -Path (Join-Path $DistSrc 'data') | Out-Null
   Copy-Item (Join-Path $root '*.cmd') (Join-Path $DistSrc '') -Force
-  Copy-Item (Join-Path $root 'AGENTS.md') (Join-Path $DistSrc 'AGENTS.md') -Force
+  foreach ($f in @('AGENTS.md','README.md','README.en.md','VERSION','CHANGELOG.md','THIRD_PARTY_NOTICES.md')) {
+    if (Test-Path (Join-Path $root $f)) { Copy-Item (Join-Path $root $f) (Join-Path $DistSrc $f) -Force }
+  }
   Copy-Item (Join-Path $root 'vnpy_duckdb') (Join-Path $DistSrc 'python\Lib\site-packages\vnpy_duckdb') -Recurse -Force
   Copy-Item (Join-Path $root 'pi\thesisfolio') (Join-Path $DistSrc 'pi-agent\packages\thesisfolio') -Recurse -Force
+  Copy-Item (Join-Path $root 'pi\settings.template.json') (Join-Path $DistSrc 'pi-agent\settings.json') -Force
+  Copy-Item (Join-Path $root 'pi\mcp.template.json') (Join-Path $DistSrc 'pi-agent\mcp.json') -Force
   Copy-Item (Join-Path $root 'config\vt_setting.template.json') (Join-Path $DistSrc '.vntrader\vt_setting.json') -Force
   & $Iscc (Join-Path $root 'installer\thesisfolio.iss')
   if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
