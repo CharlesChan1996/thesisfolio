@@ -28,7 +28,7 @@ def _resolve(path: str) -> Path:
 
 
 def _resolve_data(path: str) -> Path:
-    """settings.toml 里默认 data/ 下的路径跟随 QS_DATA_DIR。"""
+    """settings.toml 里默认 data/ 下的路径跟随 THESISFOLIO_DATA_DIR。"""
     p = _resolve(path)
     try:
         rel = p.relative_to(ROOT / "data")

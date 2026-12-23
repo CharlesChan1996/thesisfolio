@@ -18,7 +18,7 @@
 | AKShare 数据源适配 | `thesisfolio/datacatalog.py` |
 | Parquet 数据湖读写、OHLC 校验、`_overview.json` | `thesisfolio/datalake.py` |
 | 数据需求推断、覆盖检查、manifest | `thesisfolio/dataflow.py` |
-| 数据根目录（`QS_DATA_DIR`） | `thesisfolio/paths.py` |
+| 数据根目录（`THESISFOLIO_DATA_DIR`） | `thesisfolio/paths.py` |
 | 回测/配置读取 | `thesisfolio/config.py`、`thesisfolio/backtest.py` |
 | 数据导入、更新、`ensure` | `scripts/data_import.py` |
 | 回测入口、数据预检查、`--ensure-data` | `scripts/run_backtest.py` |
@@ -33,7 +33,7 @@
 
 ## 数据工作流（最重要）
 
-- **数据真源是 Parquet**：`data/bars/<interval>/<symbol>_<exchange>.parquet`，索引 `data/bars/_overview.json`。数据根目录默认项目/安装目录下 `data/`，可用 `QS_DATA_DIR` 覆盖；数据湖、缓存、结果、自选都跟随它。
+- **数据真源是 Parquet**：`data/bars/<interval>/<symbol>_<exchange>.parquet`，索引 `data/bars/_overview.json`。数据根目录默认项目/安装目录下 `data/`，可用 `THESISFOLIO_DATA_DIR` 覆盖；数据湖、缓存、结果、自选都跟随它。
 - **取数只走 `scripts/data_import.py`**（`import` / `update` / `ensure` / `file`）。回测只通过 `vnpy_duckdb` 读本地 Parquet，不直接调用 AKShare。
 - **回测配置的 `[data]` 就是数据需求声明**：`vt_symbols` / `interval` / `start` / `end`。`data_import.py ensure --config <toml>` 检查覆盖：已覆盖跳过、缺失才下载；`--update` 才对已覆盖数据集增量更新。
 - **回测启动前强制检查数据**：缺数据直接退出（exit 2）并打印补齐命令，不静默跳过；`run_backtest.py <config> --ensure-data` 自动补齐后再回测。

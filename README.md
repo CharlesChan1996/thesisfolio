@@ -153,7 +153,7 @@ python\python.exe -X utf8 scripts\check_env.py                           # 环�
 ```
 
 > 最小日线示例：运行 `run_backtest.py configs\examples\sma_daily.toml --ensure-data`（或先 `data_import.py ensure --config configs\examples\sma_daily.toml`），系统会检查本地数据湖，缺数据才下载，已覆盖则跳过。
-> 数据根目录默认是项目/安装目录下的 `data/`，可用环境变量 `QS_DATA_DIR` 覆盖。
+> 数据根目录默认是项目/安装目录下的 `data/`，可用环境变量 `THESISFOLIO_DATA_DIR` 覆盖。
 >
 > 回测说明：v0.1.1 的 `configs/backtests/legacy/` 是海龟组合策略的 46 个研究配置（原基于 888/999 主力连续 1m 数据，其中 `continuous` 源需要仓库未包含的 `scripts/build_continuous.py` 与历史主连数据）；安装包不再内置这些历史数据。研究复现请把这些配置当作参数参考；新数据回测从 `configs/examples/` 开始写。
 

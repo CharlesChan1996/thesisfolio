@@ -2,7 +2,7 @@
 
 ## 数据湖位置与结构
 
-数据根目录默认是项目/安装目录下的 `data/`，可用环境变量 `QS_DATA_DIR` 覆盖（例如 `%LOCALAPPDATA%\thesisfolio\data`）。数据湖、回测缓存/结果、自选列表都跟随这个根目录。
+数据根目录默认是项目/安装目录下的 `data/`，可用环境变量 `THESISFOLIO_DATA_DIR` 覆盖（例如 `%LOCALAPPDATA%\thesisfolio\data`）。数据湖、回测缓存/结果、自选列表都跟随这个根目录。
 
 ```
 data/bars/

@@ -22,7 +22,8 @@ export function findRoot(cwd: string): string {
 }
 
 export function pythonOf(root: string): string {
-  if (process.env.QS_PYTHON) return process.env.QS_PYTHON;
+  const envPython = process.env.THESISFOLIO_PYTHON || process.env.QS_PYTHON;
+  if (envPython) return envPython;
   const bundled = process.platform === "win32"
     ? path.join(root, "python", "python.exe")
     : path.join(root, "python", "bin", "python3");

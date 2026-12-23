@@ -2,7 +2,7 @@
 .SYNOPSIS
   Build, sign (optional) and publish a thesisfolio GitHub release.
 .EXAMPLE
-  $env:QS_CERT_PFX = 'D:\keys\thesisfolio-CodeSign.pfx'; $env:QS_CERT_PASSWORD = '***'
+  $env:THESISFOLIO_CERT_PFX = 'D:\keys\thesisfolio-CodeSign.pfx'; $env:THESISFOLIO_CERT_PASSWORD = '***'
   .\scripts\release.ps1
 .NOTES
   Requires: Inno Setup 6 (ISCC.exe), git, GitHub CLI (gh auth login).
@@ -64,9 +64,13 @@ if (-not $SkipBuild) {
 $exe = Join-Path $root "installer\output\thesisfolio-Setup-$Version-x64.exe"
 if (-not (Test-Path $exe)) { throw "installer not found: $exe" }
 
-if (-not $SkipSign -and $env:QS_CERT_PFX) {
+$certPfx = $env:THESISFOLIO_CERT_PFX
+if (-not $certPfx) { $certPfx = $env:QS_CERT_PFX }  # legacy alias
+$certPassword = $env:THESISFOLIO_CERT_PASSWORD
+if (-not $certPassword) { $certPassword = $env:QS_CERT_PASSWORD }
+if (-not $SkipSign -and $certPfx) {
   $signtool = 'C:\Program Files (x86)\Windows Kits\10\bin\10.0.22621.0\x64\signtool.exe'
-  & $signtool sign /fd sha256 /td sha256 /tr http://timestamp.digicert.com /f $env:QS_CERT_PFX /p $env:QS_CERT_PASSWORD $exe
+  & $signtool sign /fd sha256 /td sha256 /tr http://timestamp.digicert.com /f $certPfx /p $certPassword $exe
   if ($LASTEXITCODE -ne 0) { throw "signtool sign failed" }
 }
 

@@ -153,7 +153,7 @@ python\python.exe -X utf8 scripts\check_env.py                           # 环�
 ```
 
 > 最小日线示例：运行 `run_backtest.py configs\examples\sma_daily.toml --ensure-data`（或先 `data_import.py ensure --config configs\examples\sma_daily.toml`），系统会检查本地数据湖，缺数据才下载，已覆盖则跳过。
-> 数据根目录默认是项目/安装目录下的 `data/`，可用环境变量 `QS_DATA_DIR` 覆盖。
+> 数据根目录默认是项目/安装目录下的 `data/`，可用环境变量 `THESISFOLIO_DATA_DIR` 覆盖。
 >
 > 回测说明：v0.1.1 的 `configs/backtests/legacy/` 是海龟组合策略的 46 个研究配置（原基于 888/999 主力连续 1m 数据，其中 `continuous` 源需要仓库未包含的 `scripts/build_continuous.py` 与历史主连数据）；安装包不再内置这些历史数据。研究复现请把这些配置当作参数参考；新数据回测从 `configs/examples/` 开始写。
 
@@ -462,7 +462,7 @@ Research and education only — not investment advice; no live trading. Market d
 | AKShare 数据源适配 | `thesisfolio/datacatalog.py` |
 | Parquet 数据湖读写、OHLC 校验、`_overview.json` | `thesisfolio/datalake.py` |
 | 数据需求推断、覆盖检查、manifest | `thesisfolio/dataflow.py` |
-| 数据根目录（`QS_DATA_DIR`） | `thesisfolio/paths.py` |
+| 数据根目录（`THESISFOLIO_DATA_DIR`） | `thesisfolio/paths.py` |
 | 回测/配置读取 | `thesisfolio/config.py`、`thesisfolio/backtest.py` |
 | 数据导入、更新、`ensure` | `scripts/data_import.py` |
 | 回测入口、数据预检查、`--ensure-data` | `scripts/run_backtest.py` |
@@ -477,7 +477,7 @@ Research and education only — not investment advice; no live trading. Market d
 
 ## 数据工作流（最重要）
 
-- **数据真源是 Parquet**：`data/bars/<interval>/<symbol>_<exchange>.parquet`，索引 `data/bars/_overview.json`。数据根目录默认项目/安装目录下 `data/`，可用 `QS_DATA_DIR` 覆盖；数据湖、缓存、结果、自选都跟随它。
+- **数据真源是 Parquet**：`data/bars/<interval>/<symbol>_<exchange>.parquet`，索引 `data/bars/_overview.json`。数据根目录默认项目/安装目录下 `data/`，可用 `THESISFOLIO_DATA_DIR` 覆盖；数据湖、缓存、结果、自选都跟随它。
 - **取数只走 `scripts/data_import.py`**（`import` / `update` / `ensure` / `file`）。回测只通过 `vnpy_duckdb` 读本地 Parquet，不直接调用 AKShare。
 - **回测配置的 `[data]` 就是数据需求声明**：`vt_symbols` / `interval` / `start` / `end`。`data_import.py ensure --config <toml>` 检查覆盖：已覆盖跳过、缺失才下载；`--update` 才对已覆盖数据集增量更新。
 - **回测启动前强制检查数据**：缺数据直接退出（exit 2）并打印补齐命令，不静默跳过；`run_backtest.py <config> --ensure-data` 自动补齐后再回测。
@@ -893,7 +893,7 @@ v0.2.0（2026-12-23 ✅）：研究信息分类与索引核心（SQLite-first）
 
 ## 数据湖位置与结构
 
-数据根目录默认是项目/安装目录下的 `data/`，可用环境变量 `QS_DATA_DIR` 覆盖（例如 `%LOCALAPPDATA%\thesisfolio\data`）。数据湖、回测缓存/结果、自选列表都跟随这个根目录。
+数据根目录默认是项目/安装目录下的 `data/`，可用环境变量 `THESISFOLIO_DATA_DIR` 覆盖（例如 `%LOCALAPPDATA%\thesisfolio\data`）。数据湖、回测缓存/结果、自选列表都跟随这个根目录。
 
 ```
 data/bars/

@@ -128,7 +128,7 @@ def test_ensure_config_reports_remaining_gap(lake, tmp_path, monkeypatch):
 
 
 def test_data_root_env_override(tmp_path, monkeypatch):
-    monkeypatch.setenv("QS_DATA_DIR", str(tmp_path / "qsdata"))
+    monkeypatch.setenv("THESISFOLIO_DATA_DIR", str(tmp_path / "qsdata"))
     assert paths.data_root() == (tmp_path / "qsdata").resolve()
     s = load_settings()
     assert s.results_dir == (tmp_path / "qsdata" / "results")

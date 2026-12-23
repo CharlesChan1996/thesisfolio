@@ -67,7 +67,7 @@ def our_running_port():
 
 def open_browser(port: int):
     url = f"http://{HOST}:{port}"
-    if os.environ.get("QS_NO_BROWSER") == "1":
+    if os.environ.get("THESISFOLIO_NO_BROWSER", os.environ.get("QS_NO_BROWSER", "")) == "1":
         print(f"[提示] 已跳过自动打开浏览器，请手动访问 {url}")
         return
     try:
@@ -80,7 +80,8 @@ def build_env() -> dict:
     env = os.environ.copy()
     env["PI_CODING_AGENT_DIR"] = str(ROOT / "pi-agent")
     env["PI_WEB_SKIP_VERSION_CHECK"] = "1"
-    env["QS_PYTHON"] = str(ROOT / "python" / "python.exe")
+    env["THESISFOLIO_PYTHON"] = str(ROOT / "python" / "python.exe")
+    env["QS_PYTHON"] = str(ROOT / "python" / "python.exe")  # legacy alias
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     parts = [str(ROOT / "python"), str(ROOT / "python" / "Scripts"), str(ROOT / "runtime" / "node")]

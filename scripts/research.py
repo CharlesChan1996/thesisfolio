@@ -20,7 +20,7 @@
   python scripts/research.py export [--thesis TH-0001]
   python scripts/research.py backup --out data/research-backup.db
 
-默认数据库：QS_DATA_DIR/research.db；研究目录：QS_RESEARCH_DIR 或 ROOT/research。
+默认数据库：THESISFOLIO_DATA_DIR/research.db；研究目录：THESISFOLIO_RESEARCH_DIR 或 ROOT/research。
 所有输出为 JSON（UTF-8）。
 """
 from __future__ import annotations
