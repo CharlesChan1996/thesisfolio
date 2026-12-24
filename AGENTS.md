@@ -8,6 +8,7 @@
 - `docs/IMPLEMENTATION_PLAN.md`：**功能点级实施计划（主线，逐条 review 后推进）**
 - `docs/roadmap.md`：版本主题与验收摘要
 - `docs/architecture.md`：组件与数据流
+- `docs/UI_DESIGN.md`：pi-web 工作台 Widgets/Panels 设计（v0.2.3）
 - `docs/data.md`：Parquet schema、数据源限制、ensure 工作流
 - `docs/research-ledger.md`：研究数据库、事件/时间语义、决策与知识系统设计
 

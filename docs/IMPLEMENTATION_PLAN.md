@@ -124,6 +124,41 @@
 
 实现：`scripts/verify.py`（确定性结算/拒绝前视）、`thesisfolio/research_store.py`（outcome/decision/opportunity/stats/schema v2 迁移）、`scripts/research.py`（decision/opportunity/stats/prediction）、`pi/thesisfolio/extensions/research.ts`、`pi/thesisfolio/skills/research-review/`；测试 `tests/test_research_v021_v022.py`（37 passed）。
 
+## v0.2.3 — pi-web 工作台 UI 与行情 Widgets
+
+目标：在 pi-web 右侧 panel 内构建简洁美观的工作台 Widgets/Panels，让用户打开即看到行情、今日要复核事项，并能一键让 AI 分析。详细设计见 [`docs/UI_DESIGN.md`](UI_DESIGN.md)。**只做 UI/数据接口，不做 collector/推送；不 fork pi-web、不引入第二套 SPA。**
+
+- [ ] **0.2.3-01 统一 UI 数据接口 `scripts/ui_data.py`**
+  - `today / watchlist / research / review` 子命令，单次返回纯 JSON；避免每个 widget 各起 Python 进程
+  - 行情复用 `quant_api.py`/`datacatalog.quotes` 的 15 秒缓存；sparkline 来自本地数据湖近 20 根收盘
+  - 返回 `updated_at / market / watchlist / due_theses / due_predictions / events / unread`；缺数据显示空/`-` 不编造
+  - 待确认：`today` 的首批重点标的（自选前几个 vs 固定 RB0/I0/JM0/IF0…）
+- [ ] **0.2.3-02 `/today` PanelHeader + MarketStrip 行情条**
+  - PanelHeader：标题、刷新、`已更新 HH:MM`、数据源/stale 状态、轻量 spinner、行内错误
+  - MarketStrip：3–6 个行情 chip（代码/名称/最新/涨跌幅红涨绿跌/近 20 根 sparkline）；数字变化轻动效（number-flow 模式）
+  - 点击 chip → `card.send({type:"analyze"})` 让 AI 结合 `market_bars` + `research_context` 分析
+- [ ] **0.2.3-03 WatchTable 自选表**
+  - 紧凑列（代码/名称/最新/涨跌%/成交或持仓/时间）；`/` 搜索过滤、列头排序（TanStack table 模式）
+  - 添加/删除复用 `quant_api.py watchlist`；分析按钮发消息；轮询 15–30 秒，面板关闭停止
+- [ ] **0.2.3-04 TodayAgenda 今日要复核**
+  - 数据来自 `research.py due` + `event_show --list` + 未读 inbox（v0.3.0 前 inbox 可为空）
+  - 分组：到期观点 / 到期预测 / 近期事件 / 未读；显示 ID、标题、标的、日期/状态 pill；点击分析/查看
+  - 空状态引导“让 AI 记一条观点”
+- [ ] **0.2.3-05 ResearchSearch 命令面板（cmdk 模式）**
+  - `/` 聚焦、↑↓、Enter、Esc；搜索观点/事件/证据/实验/决策/观察，结果带 kind pill 与 ID
+  - 调 `research.py search` / `context`；点击结果让 AI 分析
+- [ ] **0.2.3-06 `/review` ReviewMiniStats + MiniCalendar**
+  - ReviewMiniStats：命中率、已结算样本、最近 outcome（raw stats，不固定门槛/模板）；“复盘”按钮调 `research-review` skill
+  - MiniCalendar（react-day-picker 模式）：月视图标记 `next_review_at`/prediction expiry/event 日期，点击过滤 TodayAgenda
+- [ ] **0.2.3-07 视觉规范与响应式**
+  - 使用 pi-web 主题 CSS 变量；红涨绿跌、tabular-nums、8px 间距、8–10px 圆角、低对比边框
+  - 骨架屏/空状态/错误/stale；320px 窄面板无横向溢出；不直接引入 React/npm UI 依赖到无网络 sandbox card
+  - 待确认：`/watchlist` 是否保留独立标签，还是合并进 `/today` 后保留入口
+
+**v0.2.3 验收**：打开 `/today` 10 秒内看到重点行情、更新时间、今日到期/事件；红绿正确、缺失显示 `-`；点击 chip/行可让 AI 分析；刷新/轮询不阻塞聊天；320px 无横向溢出；不 fork pi-web、无第二套 SPA。
+
+---
+
 ## v0.3.0 — 主动监听引擎（常驻 collector，不含 LLM）
 
 目标：工作台关闭时仍能持续监听新闻/公告/数据；规则命中才入库/提醒。
@@ -154,27 +189,21 @@
 
 ---
 
-## v0.3.1 — 三页工作台与工作台内提醒
+## v0.3.1 — 工作台内提醒与 Inbox 集成
 
-目标：实现“今日 / 研究 / 复盘”三页 + inbox + 对话入口，先复用 pi-web，不新建独立 SPA。
+目标：承接 v0.2.3 的工作台 UI，把 v0.3.0 collector 的去重 inbox 接入 panel 与提醒；不重复做 UI 页面。
 
-- [ ] **0.3.1-01 `/today` 今日**
-  - 列出今天值得重新考虑的事项：事件 + 受影响 thesis + 支持/反证 + 下一步观察
-  - 数据来自 `research.db` JSON 接口（薄封装）
-  - 待确认：信息密度/卡片结构；是否显示账户约束提示（三万元模拟）
-- [ ] **0.3.1-02 `/research` 研究**
-  - 长期 thesis、版本、子问题、证据/反证、实验/run 记录、状态
-  - 可跳转事件/证据/实验详情
-- [ ] **0.3.1-03 `/review` 复盘**
-  - 决策记录/结果对比、命中/未命中、统计与周/月复盘列表
-- [ ] **0.3.1-04 `/inbox` 与提醒**
-  - 未读列表、已读/忽略/让 AI 分析；`session_start` notify；`before_agent_start` 注入未读摘要；会话打开时轮询（`session_shutdown` 清理）
-  - 待确认：哪些操作直接可点，哪些交给 AI 对话
-- [ ] **0.3.1-05 入口整合**
-  - 保留现有 chat；三页通过 pi-web web card/panel 或命令访问；不 fork pi-web
-  - 待确认：如面板无法承载复杂交互，是否允许一个轻量只读 FastAPI 页面（默认不做）
+- [ ] **0.3.1-01 `/inbox` 面板与未读状态**
+  - 复用 v0.2.3 的 Widget 视觉组件：未读列表、已读/忽略/让 AI 分析、来源/时间/优先级 pill
+- [ ] **0.3.1-02 会话提醒联动**
+  - `session_start` 用 `ctx.ui.notify` 提示未读；`before_agent_start` 注入未读摘要（已有 v0.2.0 基础，接入 collector inbox）
+  - 面板可见且会话活跃时轮询新 inbox（节流、超时/取消、`session_shutdown` 清理定时器）
+- [ ] **0.3.1-03 面板内刷新与 collector 状态**
+  - 显示 `observe.py` 最近运行/延迟/失败状态；刷新 inbox 不阻塞聊天
+- [ ] **0.3.1-04 已读/忽略/稍后提醒**
+  - 写回 inbox 状态；snooze 可选（详细推送策略在 v0.3.2）
 
-**v0.3.1 验收**：打开工作台即可看到今日事项、研究列表、复盘和 inbox 未读，并能进入对应 thesis/event。
+**v0.3.1 验收**：关闭/打开工作台后 collector 产生的未读项在 `/inbox` 与 `/today` 正确显示；`session_start` 提醒、已读/忽略可用；不影响聊天。
 
 ---
 
