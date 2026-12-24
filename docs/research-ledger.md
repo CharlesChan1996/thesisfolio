@@ -10,7 +10,7 @@
 - 持续观察市场发生了什么（observation / event）
 - 主动发现什么变化影响判断（规则、事件、期限、阈值）
 - 自主开展研究，寻找支持证据与反证（deep research / event study）
-- 用未来市场表现检验判断（prediction / outcome / 四类决策 / 校准）
+- 用未来市场表现检验判断（prediction / outcome / 自由决策记录 / 统计）
 
 ## 三层数据
 
@@ -26,8 +26,8 @@ AI 研究数据（SQLite data/research.db 为唯一结构化真源）
 ├── event                真实世界事件：合并转载、状态演变、时间线
 ├── link                 event/observation/evidence/thesis/topic 的 typed links
 ├── thesis + thesis_version   个人假设，可证伪条件，旧版本只追加
-├── run                  研究实验/任务（固定评估规范、输入、产物、结果）
-├── decision             决策记录（四类角色，见下）
+├── run                  研究实验/任务（模型自主 spec、输入、产物、结果、数据 manifest）
+├── decision             决策记录（自由角色/任意条数，不强制四类）
 ├── outcome              事件后市场反馈/预测结算
 └── job                  监听、复查、重试、调度任务
 
@@ -45,7 +45,7 @@ AI 研究数据（SQLite data/research.db 为唯一结构化真源）
 └── Markdown 导出（thesis/event/主题）
 ```
 
-说明：早期草案用“Markdown 真源 + SQLite 索引”。随着事件去重、实验、四类决策、时间窗口、job 调度等强关系/强时效需求出现，改为 **SQLite 作为结构化真源，Markdown 作为单向导出和阅读层**，避免双写不一致。用户行情数据统一通过 AKShare + 现有 `data_import.py ensure` 进入 Parquet 数据湖；产品不依赖旧本地数据库或私有数据迁移。
+说明：早期草案用“Markdown 真源 + SQLite 索引”。随着事件去重、实验、决策记录、时间窗口、job 调度等强关系/强时效需求出现，改为 **SQLite 作为结构化真源，Markdown 作为单向导出和阅读层**，避免双写不一致。用户行情数据统一通过 AKShare + 现有 `data_import.py ensure` 进入 Parquet 数据湖；产品不依赖旧本地数据库或私有数据迁移。
 
 ## 时间语义（必须保留）
 
@@ -70,14 +70,14 @@ Event 状态建议：`rumor / reported / confirmed / implementing / revised / cl
 | 记录 | 关键字段 |
 |---|---|
 | `thesis` | id、标题、标的/主题、方向、置信度、期限、可证伪条件、反向条件、`next_review_at`、状态、父问题/子问题 |
-| `run` | id、父 thesis、假设变体、固定评估规范（入场/离场/成本/样本/区间/数据 manifest）、状态、产物、结果摘要 |
+| `run` | id、可选 thesis、自由文本目标与 `spec_json`、数据 manifest、状态、产物、结果摘要（不强制固定字段） |
 | `prediction` | thesis_id、标的、基准时点/价格、方向/目标区间、到期日、结算口径 |
 | `outcome` | prediction/run/机会 id、结算时点、实际涨跌、命中、最大不利偏移、备注（只用结算时点后数据） |
-| `decision` | opportunity id、role（base_rule / user_initial / ai_independent / user_final）、判断、理由、时间 |
+| `decision` | 可选 thesis/opportunity、自由 role/stage/actor、判断、理由、时间（任意条数，不强制四类） |
 | `job` | 类型（watch/verify/review）、计划时间、状态、重试次数、去重键 |
 
-- 同一机会保留四个独立决定；即使放弃也继续影子跟踪；可选随机对照组（仅人工复查）用于评估 AI 的因果价值。
-- AI 独立判断必须在看到用户意见之前保存，避免锚定/偏见污染对照。
+- 可选择记录多个判断/意见（如 AI 初判、人工终判、复盘修正）；不强制四类角色、顺序或对照组；若用户想做对照，可自行启用可选机会/影子跟踪。
+- 流程/角色/模板放在可编辑 skill/prompt，不硬编码成固定状态机；系统只强制时间、证据、版本、无前视等不变量。
 - **AI 做研究自由**：理解语义、提出产业链传导、提出假设、找反证、决定研究方向；**程序做确定性约束**：原始数据、数值计算、时间校验、回测、保证金/风险、权限、版本存档。
 
 ## 跨会话记忆（Context Builder + Session Distillation）
@@ -107,7 +107,7 @@ Event 状态建议：`rumor / reported / confirmed / implementing / revised / cl
 
 - **主题页** `research/topics/`：传导链、历史案例、监测指标、失效条件、开放问题、关联 thesis/event；由 SQLite 单向导出；`scripts/wiki.py` 校验事实可追溯到 evidence/raw。
 - **研报输出**：由 deep-research/报告模板生成 Markdown/docx/pptx，引用统一 event/thesis/evidence/outcome 与证据键；不依赖任何旧工作区私有 skill。
-- **深度研究**（v0.4.0）：历史事件研究采用两阶段选择（先盲选案例，再揭示后续），强制反证/替代解释，图表与 Markdown/docx/pptx 报告；事件→产业链→品种的传导路径保留版本与置信度。
+- **深度研究**（v0.4.0）：提供事件研究工具与可编辑 skill（如反证/替代解释提示），由模型自主决定研究方法；图表与 Markdown/docx/pptx 报告；事件→产业链→品种的传导路径保留版本与置信度。
 
 ## 原则与非目标
 

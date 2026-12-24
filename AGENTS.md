@@ -76,6 +76,7 @@ python scripts/check_env.py
 - 不提交 `data/`、`.vntrader/`、`*.parquet`、`*.pfx`、密钥或用户个人配置。
 - 测试必须离线：用 `monkeypatch` 构造 AKShare 返回的 DataFrame，不依赖网络。
 - 保持单一写入路径：行情只经过 `datalake.write_bars`；回测只读本地数据湖。
+- **流程留给模型，约束留给系统**：数据时间、证据溯源、版本不可覆盖、验证无前视等不变量由代码强制；研究流程/角色/模板放在可编辑 skill/prompt，不硬编码成固定状态机或强制模板。
 - 保持简洁：新增组件前先判断它是否缩短「观点 → 证据 → 预测 → 结果」；除计划内的轻量 collector（v0.3.0）外不引入常驻服务；行情用 Parquet、结构化研究记忆用 SQLite `research.db`、Markdown 仅单向导出，避免双真源。
 - 项目名称统一为 `thesisfolio`，不要再引入旧名；内部 `QS_*` 环境变量暂保留兼容。
 - 需要升版本时同步：`VERSION`、`pyproject.toml`、`thesisfolio/__init__.py`、`pi/thesisfolio/package.json`、`CITATION.cff`、`installer/thesisfolio.iss`、`CHANGELOG.md`。

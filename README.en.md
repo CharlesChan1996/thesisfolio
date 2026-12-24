@@ -25,7 +25,7 @@ The long-term goal: make the trader's *research judgment* — theses, evidence, 
 | 2 | Continuously observe the market | manual/one-click data update, real-time quotes, public news-source table | v0.3.0 collector/event dedupe; v0.3.2 interpretation/push; v0.5.0 macro/weather/event data |
 | 3 | Detect which changes affect your judgment | — | v0.3.0 rules/inbox; v0.3.2 proactive push; v0.4.0 deep-research triggers |
 | 4 | Research autonomously, find supporting & opposing evidence | ✅ AI can call market tools, AKShare MCP, web search, Office skills | v0.4.0 deep research/event study + evidence snapshots; v0.4.1 topic knowledge compilation |
-| 5 | Test past judgments against future market performance | strategy backtesting available | v0.2.2 verification/four-role decisions/calibration; v0.6.1 review feedback |
+| 5 | Test past judgments against future market performance | strategy backtesting available | v0.2.2 deterministic settlement/free-form decision records/stats; v0.6.1 review feedback |
 
 The goal is not to store chat logs, but to accumulate reusable thesis versions, sourced evidence, settleable predictions, outcomes, and compiled topic knowledge so each session builds on the last.
 
@@ -116,7 +116,7 @@ tests/            unit tests
 
 **Platforms?** Windows 10/11 x64 installer for v0.1.1; core Python scripts can run on macOS/Linux from source.
 
-**Are the five capabilities all usable now?** v0.1.2 covers #4 (autonomous tool-using research) plus data/backtest/AI workspace. #1–#3 and #5 arrive through v0.2.0 classification/index core, v0.2.1 experiments, v0.2.2 verification/decisions, v0.3.0–v0.3.2 observation/three pages/push, v0.4.0–v0.4.1 deep research/topics, v0.5.0–v0.5.1 domain data/recipes and v0.6.0–v0.6.1 knowledge fusion/calibration. Feature-level plan: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
+**Are the five capabilities all usable now?** v0.1.2 covers #4 (autonomous tool-using research) plus data/backtest/AI workspace. #1–#3 and #5 arrive through v0.2.0 classification/index core, v0.2.1 light-structure experiments, v0.2.2 deterministic verification/free-form decisions/stats, v0.3.0–v0.3.2 observation/three pages/push, v0.4.0–v0.4.1 deep research/topics, v0.5.0–v0.5.1 domain data/recipes and v0.6.0–v0.6.1 knowledge fusion/calibration. Feature-level plan: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
 
 ## Roadmap
 
@@ -124,8 +124,8 @@ tests/            unit tests
 
 - **v0.1.2 (current baseline)** — reproducible research workbench: data lake, `ensure`, vn.py backtest, pi/pi-web, market tools and panels.
 - **v0.2.0 (current)** — research information classification and index core (SQLite-first, implemented): `data/research.db`, `scripts/research.py`, `/research` panel and `research-memory` skill; `data/research.db` schema v1 (observation / event / evidence / thesis+version / run / prediction / outcome / decision / job / link), FTS5, migrations and backup basics; evidence snapshots (URL/fetched_at/sha256); unified time fields; event/reprint dedupe; `scripts/research.py` (ingest/classify/search/thesis/context/ingest-session/due); Context Builder v1; session distillation; pi `research` extension + `/research` panel; one-way Markdown export.
-- **v0.2.1** — research experiments and hypothesis branches: split a thesis into subquestions; `run` experiment registry with fixed entry/exit/cost/sample/data manifest; JM-001 sample and A–G experiment templates; `experiment_create/list/compare`; report insufficient samples explicitly.
-- **v0.2.2** — verification, four-role decisions and calibration: `verify.py` settles using only post-prediction data; decision records (base rule / user initial / AI independent / user final); shadow tracking for skipped opportunities and optional control group; hit-rate calibration and review.
+- **v0.2.1** — research experiments and hypothesis branches (light structure, model-led): optional parent/child theses; `run` audit records (model decides `spec_json`; auto-captured data manifest/results/commands); `experiment_create/update/list/show/compare`; optional `run_backtest.py` experiment recording; editable `research-method` skill (guidance, not hardcoded workflow); free-form typed links; failed/negative results searchable; optional stats helpers (not a hard gate).
+- **v0.2.2** — verification, decision records and calibration (light structure): `verify.py` deterministically settles using only post-prediction data; free-form decision records with any role/count (no mandatory four roles); optional opportunity/shadow tracking; raw stats tools; editable `research-review` skill for model-generated reviews; results connected to context.
 - **v0.3.0** — proactive observation engine: lightweight resident Python collector (no LLM) plus `--once`; configurable polling for news/announcements/bars/close tasks; source health monitoring; rule engine (keyword/symbol/threshold/event/indicator); job scheduling/retries; inbox, dedupe/cooldown/quiet hours; sleep catch-up with recorded delay.
 - **v0.3.1** — three-page workbench and in-app reminders: pi-web `/today` (what deserves reconsideration + evidence + linked thesis), `/research` (hypotheses/versions/experiments), `/review` (four-role decisions/reviews), `/inbox`; `session_start` notify and `before_agent_start` unread summary; no second SPA.
 - **v0.3.2** — event interpretation and proactive push: LLM interpretation only for rule hits (record model/prompt/token/time); `notify.py` supporting inbox, Windows Toast, generic Webhook, optional SMTP; `info/review/urgent` priority; only urgent triggers OS notification; 15:35 daily digest; snooze/quiet/cooldown.

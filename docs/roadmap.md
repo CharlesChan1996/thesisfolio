@@ -8,8 +8,8 @@
 |---|---|---|---|
 | **v0.1.2**（当前基线） | 可复现的研究执行台 | 数据正确性与复现性补丁；Parquet 数据湖；`ensure` 数据工作流；vn.py 回测；pi/pi-web 工作台；行情工具与面板；统一 thesisfolio 命名 | 导入 1m 数据 → 双均线回测可跑通；缺数据回测前报错并可自动补齐 |
 | **v0.2.0** ✅ | 研究信息分类与索引核心（SQLite-first） | `data/research.db` schema v1（observation/event/evidence/thesis+version/run/prediction/outcome/decision/job/link）、FTS5、schema 迁移与备份基础；证据快照 `research/raw/`（URL/fetched_at/sha256）；时间字段 `occurred_at/published_at/first_seen_at/analyzed_at/decided_at/tradable_at/outcome_at`；事件模型与转载去重；`scripts/research.py`（ingest/classify/search/thesis_create/revise/list/show/event_show/context/ingest-session/due）；Context Builder v1；会话沉淀；pi `research` 扩展与 `/research` 面板；Markdown 单向导出 | 用户用 AKShare 取数并录入信息后可按分类入库与检索；第二次问相关问题自动引用旧 thesis/event/evidence，明确继承/修订/推翻/新增；7 条转载归并为 1 个 event；旧版本只追加 |
-| **v0.2.1** | 研究实验与假设分支 | thesis 拆分子问题；`run` 实验注册表（固定入场/离场/成本/样本/区间/数据 manifest）；`experiment_create/list/compare`；JM-001 样例与 A–G 实验模板；实验与 `run_backtest.py` 衔接；记录已尝试版本，样本不足明确报告 | JM-001 可拆 5 个子问题；A–G 使用同一评估规范创建/比较/归档；重复运行可追溯 |
-| **v0.2.2** | 判断验证、四类决策与校准 | `prediction`/`outcome`；`scripts/verify.py` 只用预测时点之后数据结算；四类决策（基础规则 / 我的初判 / AI 独立判断 / 我的终判）与放弃机会影子跟踪、可选对照组；命中率、按信心/品种/主题校准；周/月复盘 Markdown | 一条机会保存四类决策 → 到期/放弃后仍有 outcome → 生成 AI vs 人工 vs 基础规则对比复盘；前视被拒绝 |
+| **v0.2.1** | 研究实验与假设分支（轻结构、模型自主） | 可选父子 thesis；`run` 审计记录（模型自主决定 `spec_json`，自动捕获数据 manifest/结果/命令）；`experiment_create/update/list/show/compare`；`run_backtest.py` 可选记录实验；可编辑 `research-method` skill（提示而非硬编码流程）；自由 typed link；失败/负结果可查，可选统计辅助（非强制门禁） | 模型可自主决定拆题与实验设计并记录可复现实验；可检索/比较历史尝试；无强制 A–G 模板、固定字段或固定步骤；改 skill/prompt 不改代码即可改变研究方式 |
+| **v0.2.2** | 判断验证、决策记录与校准（轻结构） | `prediction`/`outcome`；`scripts/verify.py` 只用预测时点之后数据确定性结算（硬约束）；决策记录自由角色/任意条数（不强制四类）；可选 opportunity/影子跟踪；原始统计工具；可编辑 `research-review` skill 由模型按需生成复盘；结果接入 context | 预测可无前视结算、结果可复现；决策可自由记录；模型能读取 outcome/统计并自主生成复盘；不强制固定角色、顺序或报告模板 |
 | **v0.3.0** | 主动监听引擎（常驻 collector，不含 LLM） | `scripts/observe.py --daemon/--once` 轻量 Python 常驻采集（快讯 2–5 分钟、产业 15–60 分钟、公告按习惯、收盘任务）；源健康监测；规则引擎（关键词/标的/阈值/事件/指标）；`job` 调度与重试；写 `research/inbox/` 与 observations；去重/冷却/安静时段；休眠恢复补采并记录延迟；事件演化 | 关闭工作台后 collector 照常运行；新事件只生成 1 条去重 inbox；休眠恢复补采并显示延迟；无 LLM 全量调用 |
 | **v0.3.1** | 三页工作台与工作台内提醒 | pi-web 三页 + `/inbox`：`/today`（今天值得重新考虑的事 + 证据 + 对应 thesis）、`/research`（长期假设/版本/实验）、`/review`（决策对比/复盘）；未读提醒、已读/忽略/让 AI 分析；`session_start` 提示、`before_agent_start` 注入、会话内轮询（`session_shutdown` 清理）；不 fork pi-web | 打开工作台即可看到今日事项、研究、复盘与 inbox，并能跳转到对应 thesis/event；不另做第二套 SPA |
 | **v0.3.2** | 事件解读与主动推送 | 仅对命中规则项调用 LLM 生成影响解读（记录模型/prompt 版本/token 成本/`analyzed_at`）；`scripts/notify.py`：inbox、Windows Toast、通用 Webhook（飞书/钉钉/企业微信）、可选 SMTP；优先级 `info/review/urgent`，仅 urgent 弹系统通知；15:35 每日跟踪摘要；snooze/已读/静音/冷却；本地 `config/notify.toml` | 工作台关闭时 urgent 能送达；普通项只进 inbox；日报生成；同事件不重复；LLM 只处理命中项 |
@@ -27,7 +27,7 @@
 ```text
 v0.2.0 研究信息分类/索引核心（SQLite + FTS5 + 事件/观点/证据/预测）
    ├── v0.2.1 研究实验/假设分支
-   ├── v0.2.2 判断验证/四类决策/校准
+   ├── v0.2.2 判断验证/决策记录/校准
    ├── v0.3.0 主动采集/监听 → v0.3.1 三页/提醒 → v0.3.2 解读/推送
    ├── v0.4.0 深度研究/事件研究 → v0.4.1 主题知识编译
    └── v0.6.0 知识融合 → v0.6.1 校准反哺 → v0.7.0 治理/发布 → v1.0.0
@@ -41,4 +41,5 @@ v0.5.0 领域数据（series/events） → v0.5.1 场景模板
 - 旧判断不删除：只追加版本；验证只使用预测时点之后的数据；所有时间字段保留来源与时区。
 - 规则先行：采集/去重/阈值/到期/回测/时间校验用确定性代码；LLM 只在命中后按需解读/研究，不做常驻 LLM 或自动下单。
 - 复用 pi-web：三页先用 web card/panel 验证，不另做第二套 SPA；旧本地原型（cloud-research-workbench 等）不产品化。
+- **流程留给模型，约束留给系统**：数据时间、证据溯源、版本不可覆盖、验证无前视由代码强制；研究流程/角色/模板放在可编辑 skill/prompt，不硬编码成固定状态机或强制模板。
 - 保持简洁：不预先引入 Neo4j、向量数据库、多 Agent 编排、实盘交易、多用户 SaaS。
