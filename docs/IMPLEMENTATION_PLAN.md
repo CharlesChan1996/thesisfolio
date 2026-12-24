@@ -17,10 +17,11 @@
 4. 未确认的条目不实现；确认后新增/修改代码必须带测试和验收记录。
 5. 每个版本完成时更新 `CHANGELOG.md`、`docs/roadmap.md`、本文件状态。
 
-## 当前基线：v0.2.0
+## 当前基线：v0.2.2
 
-v0.1.2：数据湖 + `ensure` 工作流 + vn.py 回测 + pi/pi-web + 行情工具/面板 + AGENTS.md + 统一 thesisfolio 命名。
-v0.2.0（2026-12-23 ✅）：研究信息分类与索引核心（SQLite-first）— schema v1、事件/转载去重、观点/证据/预测版本化、Context Builder、会话沉淀、CLI、pi `research` 扩展、`/research` 面板、`research-memory` skill；31 tests passed。
+- v0.1.2：数据湖 + `ensure` 工作流 + vn.py 回测 + pi/pi-web + 行情工具/面板 + AGENTS.md + 统一 thesisfolio 命名。
+- v0.2.0（✅）：研究信息分类与索引核心（SQLite-first）— schema v1、事件/转载去重、观点/证据/预测版本化、Context Builder、会话沉淀、CLI、pi `research` 扩展、`/research` 面板、`research-memory` skill。
+- v0.2.1/v0.2.2（2026-12-23 ✅）：轻结构实验/run 记录、自由 link/父子视图、可编辑 `research-method` skill；确定性 `verify.py` 无前视结算、自由决策记录、可选 opportunity、原始统计、可编辑 `research-review` skill、schema v2 迁移；37 tests passed。
 
 ---
 
@@ -74,24 +75,26 @@ v0.2.0（2026-12-23 ✅）：研究信息分类与索引核心（SQLite-first）
 
 > 原则：**流程留给模型，约束留给系统**。不强制 A–G 模板、不强制子问题数量、不强制固定实验字段/步骤/角色；随着模型升级，只需升级可编辑 skill/提示词，不需要改数据模型或硬编码工作流。
 
-- [ ] **0.2.1-01 假设分支关联（可选、自由）**
+- [x] **0.2.1-01 假设分支关联（可选、自由）**
   - 复用 `thesis.parent_id` 表达父/子问题或分支；提供 `thesis_link` / `thesis_children` 等工具，让模型自行决定是否拆题、拆几个、如何命名
   - 不要求固定数量和 A–G 模板；单条 thesis 直接做实验也允许
-- [ ] **0.2.1-02 实验/研究 run 记录（审计用，不规定方法）**
+- [x] **0.2.1-02 实验/研究 run 记录（审计用，不规定方法）**
   - `run` 表最小字段：id、可选 `thesis_id`、自由文本 `goal/question`、自由格式 `spec_json`（模型决定放什么：假设、参数、评估口径、样本条件等）、`command/config_path`、自动捕获的 `data_manifest`/`data_fingerprint`、`status`、`result_json`/`artifact_path`、创建/更新时间
   - 不强制入场/离场/成本/样本字段；可选项仅用于比较展示，缺省不阻止记录
   - `scripts/research.py` 新增 `experiment_create / experiment_update / experiment_list / experiment_show / experiment_compare`（JSON 输出）
   - 提供轻量接入：`run_backtest.py` 可选 `--record-experiment` 或包装函数自动写入配置/数据 manifest/结果路径；也可由模型手动 `experiment_create` 记录任意自建研究脚本的结果
   - 记录失败/负结果与重复尝试（供模型参考，**不作为强制门禁**；可选 `experiment_stats` 计算样本量/t 统计/luck-bar 作为参考，不阻断研究）
-- [ ] **0.2.1-03 可编辑研究提示/skill（非代码）**
+- [x] **0.2.1-03 可编辑研究提示/skill（非代码）**
   - 新增 `research-method` skill（Markdown，可随时修改，不写死在代码里）：提醒模型可证伪条件、基准率、反证/替代解释、数据切分、成本与样本不足告警等研究习惯；是否遵循、如何拆题由模型自主决定
   - 支持后续按模型/用户偏好调整 prompt，不需要发新版本代码
-- [ ] **0.2.1-04 事件/产业链关联（自由 typed link）**
+- [x] **0.2.1-04 事件/产业链关联（自由 typed link）**
   - 复用 `link` 表，提供 `link_add` / `link_list` 工具，允许模型用自由文本 relation 关联 thesis / event / evidence / topic / asset；建议常用关系（支持/削弱/冲突/属于主题/触发复查/因果候选）但不强制枚举
-- [ ] **0.2.1-05 研究上下文与实验检索**
+- [x] **0.2.1-05 研究上下文与实验检索**
   - `context` / `search` 结果包含相关实验/run 与历史尝试，帮助模型自主决定下一步；`experiment_list --thesis` 可查同一观点的历史探索
 
-**v0.2.1 验收**：用户提出假说后，模型可自主决定如何拆解/设计实验，并通过工具把实验（含自建脚本/回测）记录进 `run`，保留可复现配置、数据 manifest 和结果；之后可检索/比较/引用这些实验；**没有任何强制模板、固定字段或固定步骤**。更换模型或修改 skill 即可改变研究方式。
+**v0.2.1 验收（2026-12-23 ✅）**：用户提出假说后，模型可自主决定如何拆解/设计实验，并通过工具把实验（含自建脚本/回测）记录进 `run`，保留可复现配置、数据 manifest 和结果；之后可检索/比较/引用这些实验；**没有任何强制模板、固定字段或固定步骤**。更换模型或修改 skill 即可改变研究方式。
+
+实现：`thesisfolio/research_store.py`（schema v2/run/link/experiment_stats）、`scripts/research.py`（experiment_*/thesis_link/link_*）、`scripts/run_backtest.py --record-experiment`、`pi/thesisfolio/extensions/research.ts`、`pi/thesisfolio/skills/research-method/`。
 
 ---
 
@@ -99,25 +102,27 @@ v0.2.0（2026-12-23 ✅）：研究信息分类与索引核心（SQLite-first）
 
 目标：用未来数据确定性检验预测，同时让决策记录与复盘保持自由，不强迫用户/模型走死板的“四类决策”仪式。**结算与时间约束由代码强制；判断、决策、复盘方式由模型/用户自主决定。**
 
-- [ ] **0.2.2-01 预测与到期结算（系统硬约束）**
+- [x] **0.2.2-01 预测与到期结算（系统硬约束）**
   - `prediction`（可关联 thesis 或独立预测；标的、基准时点/价格、方向、目标区间、到期日、自由文本结算口径）→ `outcome`
   - `scripts/verify.py`：到期只读预测时点之后的数据湖数据结算，拒绝前视；保存数据 manifest/fingerprint；触发结算由模型/用户/定时任务调用，**结算规则与数值由代码确定性计算，不让 LLM 编造**
   - 验收：合成预测到期自动结算，结果可复现；前视数据被拒绝
-- [ ] **0.2.2-02 决策记录（自由角色、任意条数）**
+- [x] **0.2.2-02 决策记录（自由角色、任意条数）**
   - `decision` CLI/工具：可选 `thesis_id` / `opportunity_id`、自由的 `role/stage/actor`（不强制四类）、`choice`、`reason`、`decided_at`
   - 用户/模型可记录任意数量的判断变化或意见（例如 AI 初判、人工终判、复盘修正）；不强制先后顺序或固定字段
   - 交互方式灵活：对话工具、CLI、future `/research` 面板；模型可自行决定是否记录及记录粒度
-- [ ] **0.2.2-03 机会/影子跟踪（可选能力）**
+- [x] **0.2.2-03 机会/影子跟踪（可选能力）**
   - 提供可选 `opportunity` 跟踪（放弃/观察中的预测或想法继续记录后续 outcome/观察）；不强制对照组、不强制四类记录
   - 模型可选择跟踪值得复盘的机会；数据与结果保留，供后续复盘
-- [ ] **0.2.2-04 统计与复盘（原始工具 + 模型自主生成）**
+- [x] **0.2.2-04 统计与复盘（原始工具 + 模型自主生成）**
   - 提供确定性统计工具/CLI：命中率、样本量、按 confidence/symbol/topic 分组等原始统计（返回数据，不规定模板）
   - 复盘 Markdown 由模型按需生成（用户说“复盘一下”或定时触发）；skill `research-review`（可编辑提示）引导分析角度，不强制固定章节/结论
   - 统计只作为参考与证据，不作为限制模型研究方向的硬门禁；若用户希望严格晋升/风控，可额外启用可选脚本/配置
-- [ ] **0.2.2-05 验证与复盘接入 context**
+- [x] **0.2.2-05 验证与复盘接入 context**
   - `context` / `thesis_show` 可查看 prediction、outcome、decision 与原 session 引用；复盘结论可写回 `research/notes` 或由模型决定更新 thesis/topic 草稿
 
-**v0.2.2 验收**：可注册预测并由 `verify.py` 无前视结算；决策记录可自由记录（任意角色/数量），不强制四类；模型能读取 outcome/统计并用可编辑提示自主生成复盘；所有结算数值可追溯、可复现。
+**v0.2.2 验收（2026-12-23 ✅）**：可注册预测并由 `verify.py` 无前视结算；决策记录可自由记录（任意角色/数量），不强制四类；模型能读取 outcome/统计并用可编辑提示自主生成复盘；所有结算数值可追溯、可复现。
+
+实现：`scripts/verify.py`（确定性结算/拒绝前视）、`thesisfolio/research_store.py`（outcome/decision/opportunity/stats/schema v2 迁移）、`scripts/research.py`（decision/opportunity/stats/prediction）、`pi/thesisfolio/extensions/research.ts`、`pi/thesisfolio/skills/research-review/`；测试 `tests/test_research_v021_v022.py`（37 passed）。
 
 ## v0.3.0 — 主动监听引擎（常驻 collector，不含 LLM）
 

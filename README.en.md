@@ -4,7 +4,7 @@
 > Data lake · Backtesting · AI research workbench — Chinese futures / A-shares / indices / ETFs; free AKShare data; Parquet storage.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-![Version](https://img.shields.io/badge/version-0.2.0-blue)
+![Version](https://img.shields.io/badge/version-0.2.2-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey)
 
 🌐 Project site: <https://charleschan1996.github.io/thesisfolio/en/> · 中文: [README.md](README.md) · AI index: [llms.txt](llms.txt)
@@ -17,15 +17,15 @@ The long-term goal: make the trader's *research judgment* — theses, evidence, 
 
 **Keywords**: AI investment research workbench, quantitative backtesting framework, Chinese futures data, A-share market data, AKShare, Parquet data lake, DuckDB, vn.py (VeighNa), pi coding agent, pi-web, local AI assistant, research memory, open-source quant platform.
 
-## Five capabilities (status in v0.2.0)
+## Five capabilities (status in v0.2.2)
 
-| # | Capability | v0.2.0 | Target release |
+| # | Capability | v0.2.2 | Target release |
 |---|---|---|---|
 | 1 | Remember what you're thinking | ✅ v0.2.0 information classification/index core: SQLite research DB + event/thesis/evidence/prediction + cross-session context | v0.2.1+ experiments/decisions/verification |
 | 2 | Continuously observe the market | manual/one-click data update, real-time quotes, public news-source table | v0.3.0 collector/event dedupe; v0.3.2 interpretation/push; v0.5.0 macro/weather/event data |
 | 3 | Detect which changes affect your judgment | — | v0.3.0 rules/inbox; v0.3.2 proactive push; v0.4.0 deep-research triggers |
 | 4 | Research autonomously, find supporting & opposing evidence | ✅ AI can call market tools, AKShare MCP, web search, Office skills | v0.4.0 deep research/event study + evidence snapshots; v0.4.1 topic knowledge compilation |
-| 5 | Test past judgments against future market performance | strategy backtesting available | v0.2.2 deterministic settlement/free-form decision records/stats; v0.6.1 review feedback |
+| 5 | Test past judgments against future market performance | ✅ v0.2.2 no-lookahead `verify.py` settlement + free-form decision records + raw stats; strategy backtesting available | v0.6.1 review feedback |
 
 The goal is not to store chat logs, but to accumulate reusable thesis versions, sourced evidence, settleable predictions, outcomes, and compiled topic knowledge so each session builds on the last.
 
@@ -124,8 +124,8 @@ tests/            unit tests
 
 - **v0.1.2 (current baseline)** — reproducible research workbench: data lake, `ensure`, vn.py backtest, pi/pi-web, market tools and panels.
 - **v0.2.0 (current)** — research information classification and index core (SQLite-first, implemented): `data/research.db`, `scripts/research.py`, `/research` panel and `research-memory` skill; `data/research.db` schema v1 (observation / event / evidence / thesis+version / run / prediction / outcome / decision / job / link), FTS5, migrations and backup basics; evidence snapshots (URL/fetched_at/sha256); unified time fields; event/reprint dedupe; `scripts/research.py` (ingest/classify/search/thesis/context/ingest-session/due); Context Builder v1; session distillation; pi `research` extension + `/research` panel; one-way Markdown export.
-- **v0.2.1** — research experiments and hypothesis branches (light structure, model-led): optional parent/child theses; `run` audit records (model decides `spec_json`; auto-captured data manifest/results/commands); `experiment_create/update/list/show/compare`; optional `run_backtest.py` experiment recording; editable `research-method` skill (guidance, not hardcoded workflow); free-form typed links; failed/negative results searchable; optional stats helpers (not a hard gate).
-- **v0.2.2** — verification, decision records and calibration (light structure): `verify.py` deterministically settles using only post-prediction data; free-form decision records with any role/count (no mandatory four roles); optional opportunity/shadow tracking; raw stats tools; editable `research-review` skill for model-generated reviews; results connected to context.
+- **v0.2.1** ✅ — research experiments and hypothesis branches (light structure, model-led): optional parent/child theses; `run` audit records (model decides `spec_json`; auto-captured data manifest/results/commands); `experiment_create/update/list/show/compare`; optional `run_backtest.py` experiment recording; editable `research-method` skill (guidance, not hardcoded workflow); free-form typed links; failed/negative results searchable; optional stats helpers (not a hard gate).
+- **v0.2.2** ✅ — verification, decision records and calibration (light structure): `verify.py` deterministically settles using only post-prediction data; free-form decision records with any role/count (no mandatory four roles); optional opportunity/shadow tracking; raw stats tools; editable `research-review` skill for model-generated reviews; results connected to context.
 - **v0.3.0** — proactive observation engine: lightweight resident Python collector (no LLM) plus `--once`; configurable polling for news/announcements/bars/close tasks; source health monitoring; rule engine (keyword/symbol/threshold/event/indicator); job scheduling/retries; inbox, dedupe/cooldown/quiet hours; sleep catch-up with recorded delay.
 - **v0.3.1** — three-page workbench and in-app reminders: pi-web `/today` (what deserves reconsideration + evidence + linked thesis), `/research` (hypotheses/versions/experiments), `/review` (four-role decisions/reviews), `/inbox`; `session_start` notify and `before_agent_start` unread summary; no second SPA.
 - **v0.3.2** — event interpretation and proactive push: LLM interpretation only for rule hits (record model/prompt/token/time); `notify.py` supporting inbox, Windows Toast, generic Webhook, optional SMTP; `info/review/urgent` priority; only urgent triggers OS notification; 15:35 daily digest; snooze/quiet/cooldown.

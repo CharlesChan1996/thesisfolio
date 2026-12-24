@@ -23,7 +23,8 @@
 | 数据导入、更新、`ensure` | `scripts/data_import.py` |
 | 回测入口、数据预检查、`--ensure-data` | `scripts/run_backtest.py` |
 | AI 查询数据入口（JSON/文本） | `scripts/quant_api.py` |
-| 研究信息分类/索引/事件/观点/证据/预测/context | `thesisfolio/research_store.py`、`scripts/research.py`（`data/research.db` + `research/`） |
+| 研究信息分类/索引/事件/观点/证据/预测/实验/决策/统计/context | `thesisfolio/research_store.py`、`scripts/research.py`（`data/research.db` + `research/`） |
+| 预测到期确定性结算（无前视） | `scripts/verify.py` |
 | pi 工具、面板、skills | `pi/thesisfolio/`（含 `research` 扩展与 `research-memory` skill） |
 | vn.py 只读 Parquet 适配器 | `vnpy_duckdb/` |
 | 示例策略与配置 | `strategies/`、`configs/examples/` |

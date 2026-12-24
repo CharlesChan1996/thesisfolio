@@ -320,10 +320,11 @@ export default function research(pi: ExtensionAPI) {
     label: "添加预测",
     description: "Add a settleable prediction for a thesis (baseline, direction, target range, expiry, settlement rule).",
     parameters: Type.Object({
-      thesis_id: Type.String(),
+      thesis_id: Type.Optional(Type.String()),
       symbol: Type.String(),
       direction: Type.String({ description: "long/short/neutral" }),
       expiry: Type.String(),
+      interval: Type.Optional(Type.String({ description: "d/1m/5m... 默认 d" })),
       target_low: Type.Optional(Type.Number()),
       target_high: Type.Optional(Type.Number()),
       baseline_price: Type.Optional(Type.Number()),
@@ -331,10 +332,11 @@ export default function research(pi: ExtensionAPI) {
       settlement_rule: Type.Optional(Type.String()),
     }),
     async execute(_id, params, _s, _u, ctx) {
-      const args = ["prediction_add", "--thesis", params.thesis_id, "--symbol", params.symbol,
+      const args = ["prediction_add", "--symbol", params.symbol,
         "--direction", params.direction, "--expiry", params.expiry];
+      if (params.thesis_id) args.push("--thesis", params.thesis_id);
       const map: [any, string][] = [
-        [params.target_low, "--target-low"], [params.target_high, "--target-high"],
+        [params.interval, "--interval"], [params.target_low, "--target-low"], [params.target_high, "--target-high"],
         [params.baseline_price, "--baseline-price"], [params.baseline_at, "--baseline-at"],
         [params.settlement_rule, "--settlement-rule"],
       ];
@@ -370,6 +372,151 @@ export default function research(pi: ExtensionAPI) {
       if (params.symbol) args.push("--symbol", params.symbol);
       if (params.topic) args.push("--topic", params.topic);
       return { content: [{ type: "text", text: await runResearch(ctx, args) }] };
+    },
+  });
+
+  pi.registerTool({
+    name: "research_thesis_link",
+    label: "关联父子观点",
+    description: "Link a thesis to a parent thesis (or clear parent with empty parent_id), versioned with reason.",
+    parameters: Type.Object({
+      id: Type.String(),
+      parent_id: Type.Optional(Type.String()),
+      reason: Type.Optional(Type.String()),
+    }),
+    async execute(_id, params, _s, _u, ctx) {
+      const args = ["thesis_link", "--id", params.id];
+      if (params.parent_id) args.push("--parent-id", params.parent_id);
+      if (params.reason) args.push("--reason", params.reason);
+      return { content: [{ type: "text", text: await runResearch(ctx, args) }] };
+    },
+  });
+
+  pi.registerTool({
+    name: "research_link_add",
+    label: "添加关联",
+    description: "Add a free-form typed link between thesis/event/evidence/topic/run/asset.",
+    parameters: Type.Object({
+      from_type: Type.String(), from_id: Type.String(),
+      to_type: Type.String(), to_id: Type.String(),
+      relation: Type.String(), note: Type.Optional(Type.String()),
+    }),
+    async execute(_id, params, _s, _u, ctx) {
+      const args = ["link_add", "--from-type", params.from_type, "--from-id", params.from_id,
+        "--to-type", params.to_type, "--to-id", params.to_id, "--relation", params.relation];
+      if (params.note) args.push("--note", params.note);
+      return { content: [{ type: "text", text: await runResearch(ctx, args) }] };
+    },
+  });
+
+  pi.registerTool({
+    name: "research_experiment_create",
+    label: "记录研究实验",
+    description: "Record a research experiment/run in research.db. Fields are light and model-led: spec/result are free JSON strings; data manifest/fingerprint can be attached. No fixed template.",
+    parameters: Type.Object({
+      name: Type.String(),
+      thesis_id: Type.Optional(Type.String()),
+      goal: Type.Optional(Type.String()),
+      variant: Type.Optional(Type.String()),
+      spec: Type.Optional(Type.String({ description: "自由 JSON 字符串（模型自行决定内容）" })),
+      status: Type.Optional(Type.String()),
+      command: Type.Optional(Type.String()),
+      config_path: Type.Optional(Type.String()),
+      data_manifest: Type.Optional(Type.String({ description: "数据 manifest JSON 字符串（可选）" })),
+      data_fingerprint: Type.Optional(Type.String()),
+      result: Type.Optional(Type.String({ description: "结果 JSON 字符串（可选）" })),
+      artifact_path: Type.Optional(Type.String()),
+    }),
+    async execute(_id, params, _s, _u, ctx) {
+      const args = ["experiment_create", "--name", params.name];
+      for (const [v, flag] of [
+        [params.thesis_id, "--thesis"], [params.goal, "--goal"], [params.variant, "--variant"],
+        [params.spec, "--spec"], [params.status, "--status"], [params.command, "--command"],
+        [params.config_path, "--config-path"], [params.data_manifest, "--data-manifest"],
+        [params.data_fingerprint, "--data-fingerprint"], [params.result, "--result"],
+        [params.artifact_path, "--artifact-path"],
+      ] as [any, string][]) if (v !== undefined && v !== null && v !== "") args.push(flag, String(v));
+      return { content: [{ type: "text", text: await runResearch(ctx, args) }] };
+    },
+  });
+
+  pi.registerTool({
+    name: "research_experiment_update",
+    label: "更新研究实验",
+    description: "Update a recorded experiment's status/result/artifact/spec.",
+    parameters: Type.Object({
+      id: Type.String(),
+      status: Type.Optional(Type.String()),
+      result: Type.Optional(Type.String()),
+      artifact_path: Type.Optional(Type.String()),
+      spec: Type.Optional(Type.String()),
+      goal: Type.Optional(Type.String()),
+    }),
+    async execute(_id, params, _s, _u, ctx) {
+      const args = ["experiment_update", "--id", params.id];
+      for (const [v, flag] of [
+        [params.status, "--status"], [params.result, "--result"], [params.artifact_path, "--artifact-path"],
+        [params.spec, "--spec"], [params.goal, "--goal"],
+      ] as [any, string][]) if (v !== undefined && v !== null && v !== "") args.push(flag, String(v));
+      return { content: [{ type: "text", text: await runResearch(ctx, args) }] };
+    },
+  });
+
+  pi.registerTool({
+    name: "research_experiment_list",
+    label: "实验列表",
+    description: "List recorded experiments, optionally filtered by thesis/status.",
+    parameters: Type.Object({ thesis_id: Type.Optional(Type.String()), status: Type.Optional(Type.String()) }),
+    async execute(_id, params, _s, _u, ctx) {
+      const args = ["experiment_list"];
+      if (params.thesis_id) args.push("--thesis", params.thesis_id);
+      if (params.status) args.push("--status", params.status);
+      return { content: [{ type: "text", text: await runResearch(ctx, args) }] };
+    },
+  });
+
+  pi.registerTool({
+    name: "research_experiment_compare",
+    label: "比较实验",
+    description: "Compare recorded experiments side by side by IDs.",
+    parameters: Type.Object({ ids: Type.Array(Type.String(), { minItems: 1 }) }),
+    async execute(_id, params, _s, _u, ctx) {
+      return { content: [{ type: "text", text: await runResearch(ctx, ["experiment_compare", ...params.ids]) }] };
+    },
+  });
+
+  pi.registerTool({
+    name: "research_decision_add",
+    label: "记录决策",
+    description: "Record a free-form decision/judgment (optional thesis/opportunity, free role/stage/actor, choice, reason). Any number/roles allowed.",
+    parameters: Type.Object({
+      thesis_id: Type.Optional(Type.String()),
+      opportunity_id: Type.Optional(Type.String()),
+      role: Type.Optional(Type.String()),
+      stage: Type.Optional(Type.String()),
+      actor: Type.Optional(Type.String()),
+      choice: Type.Optional(Type.String()),
+      reason: Type.Optional(Type.String()),
+      decided_at: Type.Optional(Type.String()),
+    }),
+    async execute(_id, params, _s, _u, ctx) {
+      const args = ["decision_add"];
+      for (const [v, flag] of [
+        [params.thesis_id, "--thesis"], [params.opportunity_id, "--opportunity"], [params.role, "--role"],
+        [params.stage, "--stage"], [params.actor, "--actor"], [params.choice, "--choice"],
+        [params.reason, "--reason"], [params.decided_at, "--decided-at"],
+      ] as [any, string][]) if (v !== undefined && v !== null && v !== "") args.push(flag, String(v));
+      return { content: [{ type: "text", text: await runResearch(ctx, args) }] };
+    },
+  });
+
+  pi.registerTool({
+    name: "research_stats",
+    label: "原始统计",
+    description: "Return raw prediction/outcome statistics (hit rate, sample counts, groups by symbol/topic/confidence, recent outcomes). No fixed thresholds or templates; model interprets.",
+    parameters: Type.Object({}),
+    async execute(_id, _p, _s, _u, ctx) {
+      return { content: [{ type: "text", text: await runResearch(ctx, ["stats"]) }] };
     },
   });
 }

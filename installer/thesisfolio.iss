@@ -1,5 +1,5 @@
 ﻿#define MyAppName "thesisfolio"
-#define MyAppVersion "0.2.0"
+#define MyAppVersion "0.2.2"
 #define MyAppPublisher "thesisfolio"
 #define MyAppDir "thesisfolio"
 #ifndef DistSrc

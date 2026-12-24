@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.2.2] - 2026-12-23
+
+轻结构研究实验、确定性判断验证与自由决策记录（含 v0.2.1 + v0.2.2）。
+
+### 新增（v0.2.1 研究实验与假设分支）
+- 可选父子 thesis 关联：`thesis_link` / `thesis_children`（走版本化修订，保留历史）；不强制拆题数量或 A–G 模板。
+- `run` 实验审计记录：模型自主 `spec_json`/`goal`，自动捕获 `command/config_path/data_manifest/data_fingerprint/result/artifact_path`；CLI `experiment_create/update/list/show/compare`；`experiment_stats` 提供样本量/t 值/近似 luck-bar 参考（仅参考，不阻断）；`run_backtest.py --record-experiment` 可记录单个回测。
+- 自由 typed link：`link_add` / `link_list`（relation 自由文本，不强制枚举）。
+- 可编辑 `research-method` skill（提示而非硬编码流程）；pi 扩展新增实验/关联/决策/统计工具。
+
+### 新增（v0.2.2 判断验证、决策记录与校准）
+- `prediction` 支持可选 thesis 关联与 `interval`；`scripts/verify.py` 到期基于本地数据湖确定性结算，只使用预测时点之后的数据，拒绝前视，记录 outcome（价格/涨跌幅/方向命中/最大不利偏移/目标区间命中）。
+- 自由 `decision` 记录：可选 thesis/opportunity、自由 role/stage/actor、任意条数，不强制四类角色/顺序；CLI `decision_add/list`。
+- 可选 `opportunity` 跟踪：`opportunity_add/update/list`（不强制对照组）。
+- 原始统计 `research.py stats`（命中率/样本量/按标的、方向、主题、信心分组/最近 outcome）；不规定固定模板。
+- 可编辑 `research-review` skill：模型按需读取 stats/outcome/context 自主生成复盘；结果接入 `thesis_show` / `context`。
+- schema v2 迁移（run/decision/prediction 新列 + opportunity 表，兼容 v0.2.0 数据库）。
+
+### 验收
+- `python -m pytest tests -q`：37 passed（新增 experiment/link/decision/opportunity/verify/无前视/统计/context 测试）。
+- 实测：创建父子 thesis → 记录实验（自由 spec/result/manifest）→ 比较/统计 → 创建预测 → `verify.py` 到期结算（基线后数据，方向命中 + 最大不利偏移）→ 自由决策记录 → stats/context 复盘。
+
 ## [0.2.0] - 2026-12-23
 
 研究信息分类与索引核心（SQLite-first）。

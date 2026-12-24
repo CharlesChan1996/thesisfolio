@@ -20,7 +20,7 @@ def store(tmp_path):
 
 
 def test_schema_version_and_time_normalization(store):
-    assert store.schema_version() == 1
+    assert store.schema_version() == 2
     assert normalize_dt("2026-12-22") == "2026-12-22T00:00:00+08:00"
     assert normalize_dt("2026-12-22T15:00:00") == "2026-12-22T15:00:00+08:00"
 

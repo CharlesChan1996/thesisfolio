@@ -9,6 +9,7 @@
   # 多个配置并行跑（每个配置一个进程，进程数按内存自动决定，也可 --jobs 指定）
   python scripts/run_backtest.py --all                           # configs/examples + backtests 顶层可运行配置
   python scripts/run_backtest.py configs/examples/sma_1m.toml --ensure-data  # 缺数据自动补齐
+  python scripts/run_backtest.py configs/examples/sma_1m.toml --record-experiment [--experiment-thesis TH-0001]  # 记录到研究库 run 表
 
 结果：results/<配置名>/<时间戳>/ 以及 results/summary.csv（每次一行，便于横向比较）
 """
@@ -79,6 +80,40 @@ def parse_set(items):
     return out
 
 
+def _record_experiment(cfg, res, args) -> None:
+    """把回测结果作为轻结构 experiment 记录到 research.db（模型可自行补充 spec/解读）。"""
+    import json
+    from thesisfolio import paths
+    from thesisfolio.research_store import ResearchStore
+    meta = {}
+    if res.output_dir:
+        meta_path = Path(res.output_dir) / "run_meta.json"
+        if meta_path.exists():
+            try:
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            except Exception:
+                meta = {}
+    spec = {
+        "config": str(cfg.source_file or ""), "name": cfg.name, "interval": cfg.interval,
+        "vt_symbols": list(cfg.vt_symbols), "start": str(cfg.start), "end": str(cfg.end),
+        "setting": cfg.setting, "commission": cfg.commission, "data_source": cfg.data_source,
+    }
+    stats = getattr(res, "statistics", {}) or {}
+    store = ResearchStore(paths.research_db(), paths.research_root())
+    try:
+        exp = store.create_experiment(
+            cfg.name, thesis_id=args.experiment_thesis, goal=args.experiment_goal,
+            spec=spec, status="completed", command=" ".join(sys.argv),
+            config_path=str(cfg.source_file or ""),
+            data_manifest=meta.get("data_manifest"),
+            data_fingerprint=meta.get("data_fingerprint"),
+            result=stats, artifact_path=str(res.output_dir) if res.output_dir else None,
+        )
+        print(f"研究实验已记录：{exp['id']}（research.db run 表，可 experiment_show/list/compare）")
+    finally:
+        store.close()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("configs", nargs="*", help="配置名（含 legacy）或 toml 路径，可多个")
@@ -89,6 +124,9 @@ def main():
     ap.add_argument("--jobs", type=int, default=0, help="并行进程数，0=自动")
     ap.add_argument("--no-save", action="store_true")
     ap.add_argument("--ensure-data", action="store_true", help="按配置检查并自动补齐缺失数据")
+    ap.add_argument("--record-experiment", action="store_true", help="把本次回测记录为 research.db 的 experiment/run（轻结构审计）")
+    ap.add_argument("--experiment-thesis", default=None, help="关联的 thesis ID（可选）")
+    ap.add_argument("--experiment-goal", default=None, help="本次实验目标/问题（自由文本）")
     args = ap.parse_args()
 
     if args.all:
@@ -106,9 +144,13 @@ def main():
         cfg = cfgs[0]
         print(f"配置：{cfg.name} — {cfg.description}")
         res = run_backtest(cfg, setting_override=override, save=not args.no_save, tag=args.tag)
+        if args.record_experiment:
+            _record_experiment(cfg, res, args)
         if args.chart:
             res.engine.show_chart()
     else:
+        if args.record_experiment:
+            print("[提示] --record-experiment 目前只记录单个配置回测；批量回测未记录")
         run_batch(cfgs, override=override, tag=args.tag, jobs=args.jobs)
 
 

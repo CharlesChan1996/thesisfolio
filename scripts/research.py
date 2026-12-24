@@ -87,6 +87,15 @@ def _import_path(store: ResearchStore, path: str, kind: str = "auto") -> list[di
     return results
 
 
+def _json_arg(value: str | None, default: Any = None) -> Any:
+    if value is None or value == "":
+        return default
+    try:
+        return json.loads(value)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"不是合法 JSON：{e}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="thesisfolio 研究信息分类与索引 CLI")
     ap.add_argument("--db", default=None, help="research.db 路径（默认数据根目录/research.db）")
@@ -166,8 +175,30 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--symbol", default=None)
     p.add_argument("--topic", default=None)
 
-    p = sub.add_parser("thesis_show", help="查看观点及版本/证据/预测")
+    p = sub.add_parser("thesis_show", help="查看观点及版本/证据/预测/实验/决策")
     p.add_argument("--id", required=True)
+
+    p = sub.add_parser("thesis_children", help="列出子观点/研究分支")
+    p.add_argument("--parent-id", required=True)
+
+    p = sub.add_parser("thesis_link", help="设置/解除父观点（走版本化修订）")
+    p.add_argument("--id", required=True)
+    p.add_argument("--parent-id", default=None)
+    p.add_argument("--reason", default="link parent")
+
+    p = sub.add_parser("link_add", help="添加自由 typed link（thesis/event/evidence/topic/asset/run）")
+    p.add_argument("--from-type", required=True)
+    p.add_argument("--from-id", required=True)
+    p.add_argument("--to-type", required=True)
+    p.add_argument("--to-id", required=True)
+    p.add_argument("--relation", required=True)
+    p.add_argument("--note", default=None)
+
+    p = sub.add_parser("link_list", help="查询 link")
+    p.add_argument("--from-type", default=None)
+    p.add_argument("--from-id", default=None)
+    p.add_argument("--to-type", default=None)
+    p.add_argument("--to-id", default=None)
 
     p = sub.add_parser("evidence_add", help="添加证据（支持/反证/替代解释），可保存原文快照")
     p.add_argument("--thesis", default=None)
@@ -181,8 +212,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--raw-path", default=None)
     p.add_argument("--published-at", default=None)
 
-    p = sub.add_parser("prediction_add", help="为观点添加可结算预测")
-    p.add_argument("--thesis", required=True)
+    p = sub.add_parser("prediction_add", help="添加可结算预测（thesis 可选）")
+    p.add_argument("--thesis", default=None)
     p.add_argument("--symbol", required=True)
     p.add_argument("--direction", required=True, choices=DIRECTIONS)
     p.add_argument("--expiry", required=True)
@@ -190,7 +221,88 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--target-high", type=float, default=None)
     p.add_argument("--baseline-price", type=float, default=None)
     p.add_argument("--baseline-at", default=None)
+    p.add_argument("--interval", default="d")
     p.add_argument("--settlement-rule", default=None)
+
+    p = sub.add_parser("prediction_list", help="列出预测及 outcome")
+    p.add_argument("--status", default=None)
+    p.add_argument("--thesis", default=None)
+
+    p = sub.add_parser("experiment_create", help="记录一次研究实验/run（模型自主字段）")
+    p.add_argument("--name", required=True)
+    p.add_argument("--thesis", default=None)
+    p.add_argument("--goal", default=None)
+    p.add_argument("--variant", default=None)
+    p.add_argument("--spec", default=None, help="自由 JSON（模型自行决定内容）")
+    p.add_argument("--status", default="pending")
+    p.add_argument("--command", default=None)
+    p.add_argument("--config-path", default=None)
+    p.add_argument("--data-manifest", default=None, help="数据 manifest JSON（可选）")
+    p.add_argument("--data-fingerprint", default=None)
+    p.add_argument("--result", default=None, help="结果 JSON（可选）")
+    p.add_argument("--artifact-path", default=None)
+
+    p = sub.add_parser("experiment_update", help="更新实验状态/结果/产物")
+    p.add_argument("--id", required=True)
+    p.add_argument("--name", default=None)
+    p.add_argument("--goal", default=None)
+    p.add_argument("--variant", default=None)
+    p.add_argument("--spec", default=None)
+    p.add_argument("--status", default=None)
+    p.add_argument("--command", default=None)
+    p.add_argument("--config-path", default=None)
+    p.add_argument("--data-manifest", default=None)
+    p.add_argument("--data-fingerprint", default=None)
+    p.add_argument("--result", default=None)
+    p.add_argument("--artifact-path", default=None)
+
+    p = sub.add_parser("experiment_list", help="列出研究实验")
+    p.add_argument("--thesis", default=None)
+    p.add_argument("--status", default=None)
+
+    p = sub.add_parser("experiment_show", help="查看研究实验")
+    p.add_argument("--id", required=True)
+
+    p = sub.add_parser("experiment_compare", help="并排比较多个实验")
+    p.add_argument("ids", nargs="+")
+
+    p = sub.add_parser("experiment_stats", help="可选统计辅助（样本量/t 值/luck-bar 参考）")
+    p.add_argument("--id", required=True)
+
+    p = sub.add_parser("decision_add", help="记录一个决策/判断（自由 role/stage/actor）")
+    p.add_argument("--thesis", default=None)
+    p.add_argument("--opportunity", default=None)
+    p.add_argument("--role", default=None)
+    p.add_argument("--stage", default=None)
+    p.add_argument("--actor", default=None)
+    p.add_argument("--choice", default=None)
+    p.add_argument("--reason", default=None)
+    p.add_argument("--decided-at", default=None)
+
+    p = sub.add_parser("decision_list", help="列出决策记录")
+    p.add_argument("--thesis", default=None)
+    p.add_argument("--opportunity", default=None)
+
+    p = sub.add_parser("opportunity_add", help="记录可选的机会/观察对象")
+    p.add_argument("--title", required=True)
+    p.add_argument("--symbol", default=None)
+    p.add_argument("--thesis", default=None)
+    p.add_argument("--status", default="open")
+    p.add_argument("--note", default=None)
+    p.add_argument("--meta", default=None)
+
+    p = sub.add_parser("opportunity_update", help="更新 opportunity 状态/备注")
+    p.add_argument("--id", required=True)
+    p.add_argument("--title", default=None)
+    p.add_argument("--symbol", default=None)
+    p.add_argument("--status", default=None)
+    p.add_argument("--note", default=None)
+    p.add_argument("--meta", default=None)
+
+    p = sub.add_parser("opportunity_list", help="列出 opportunity")
+    p.add_argument("--status", default=None)
+
+    p = sub.add_parser("stats", help="原始统计：命中率、样本量、按标的/主题/信心分组")
 
     p = sub.add_parser("search", help="按关键词/分类/标的/主题检索")
     p.add_argument("query", nargs="?", default="")
@@ -298,6 +410,20 @@ def main(argv: list[str] | None = None) -> int:
             if not t:
                 raise ValueError(f"thesis 不存在：{args.id}")
             _out({"ok": True, "thesis": t})
+        elif cmd == "thesis_children":
+            _out({"ok": True, "theses": store.thesis_children(args.parent_id)})
+        elif cmd == "thesis_link":
+            t = store.link_thesis(args.id, args.parent_id, reason=args.reason)
+            _out({"ok": True, "thesis": t})
+        elif cmd == "link_add":
+            store.add_link(args.from_type, args.from_id, args.to_type, args.to_id,
+                           args.relation, note=args.note)
+            store.conn.commit()
+            _out({"ok": True, "link": {"from_type": args.from_type, "from_id": args.from_id,
+                                       "to_type": args.to_type, "to_id": args.to_id,
+                                       "relation": args.relation, "note": args.note}})
+        elif cmd == "link_list":
+            _out({"ok": True, "links": store.list_links(args.from_type, args.from_id, args.to_type, args.to_id)})
         elif cmd == "evidence_add":
             content = _read_text(args.content, args.content_file) or None
             ev = store.add_evidence(
@@ -310,8 +436,69 @@ def main(argv: list[str] | None = None) -> int:
                 args.thesis, symbol=args.symbol, direction=args.direction, expiry=args.expiry,
                 target_low=args.target_low, target_high=args.target_high,
                 baseline_price=args.baseline_price, baseline_at=args.baseline_at,
-                settlement_rule=args.settlement_rule)
+                interval=args.interval, settlement_rule=args.settlement_rule)
             _out({"ok": True, "prediction": pred})
+        elif cmd == "prediction_list":
+            _out({"ok": True, "predictions": store.list_predictions(status=args.status, thesis_id=args.thesis)})
+        elif cmd == "experiment_create":
+            exp = store.create_experiment(
+                args.name, thesis_id=args.thesis, goal=args.goal, variant=args.variant,
+                spec=_json_arg(args.spec, {}), status=args.status, command=args.command,
+                config_path=args.config_path, data_manifest=_json_arg(args.data_manifest),
+                data_fingerprint=args.data_fingerprint, result=_json_arg(args.result),
+                artifact_path=args.artifact_path)
+            _out({"ok": True, "experiment": exp})
+        elif cmd == "experiment_update":
+            changes = {}
+            for arg_name, key in [
+                ("name", "name"), ("goal", "goal"), ("variant", "variant"), ("status", "status"),
+                ("command", "command"), ("config_path", "config_path"), ("artifact_path", "artifact_path"),
+                ("data_fingerprint", "data_fingerprint"),
+            ]:
+                val = getattr(args, arg_name, None)
+                if val is not None:
+                    changes[key] = val
+            if args.spec is not None:
+                changes["spec"] = _json_arg(args.spec)
+            if args.result is not None:
+                changes["result"] = _json_arg(args.result)
+            if args.data_manifest is not None:
+                changes["data_manifest"] = _json_arg(args.data_manifest)
+            exp = store.update_experiment(args.id, **changes)
+            _out({"ok": True, "experiment": exp})
+        elif cmd == "experiment_list":
+            _out({"ok": True, "experiments": store.list_experiments(thesis_id=args.thesis, status=args.status)})
+        elif cmd == "experiment_show":
+            exp = store.get_experiment(args.id)
+            if not exp:
+                raise ValueError(f"experiment 不存在：{args.id}")
+            _out({"ok": True, "experiment": exp})
+        elif cmd == "experiment_compare":
+            _out({"ok": True, "experiments": store.compare_experiments(args.ids)})
+        elif cmd == "experiment_stats":
+            _out({"ok": True, **store.experiment_stats(args.id)})
+        elif cmd == "decision_add":
+            dec = store.add_decision(
+                choice=args.choice, thesis_id=args.thesis, opportunity_id=args.opportunity,
+                role=args.role, stage=args.stage, actor=args.actor, reason=args.reason,
+                decided_at=args.decided_at)
+            _out({"ok": True, "decision": dec})
+        elif cmd == "decision_list":
+            _out({"ok": True, "decisions": store.list_decisions(thesis_id=args.thesis, opportunity_id=args.opportunity)})
+        elif cmd == "opportunity_add":
+            opp = store.add_opportunity(
+                args.title, symbol=args.symbol, thesis_id=args.thesis, status=args.status,
+                note=args.note, meta=_json_arg(args.meta))
+            _out({"ok": True, "opportunity": opp})
+        elif cmd == "opportunity_update":
+            changes = {k: getattr(args, k) for k in ("title", "symbol", "status", "note") if getattr(args, k, None) is not None}
+            if args.meta is not None:
+                changes["meta"] = _json_arg(args.meta)
+            _out({"ok": True, "opportunity": store.update_opportunity(args.id, **changes)})
+        elif cmd == "opportunity_list":
+            _out({"ok": True, "opportunities": store.list_opportunities(status=args.status)})
+        elif cmd == "stats":
+            _out({"ok": True, "stats": store.stats()})
         elif cmd == "search":
             _out({"ok": True, "results": store.search(
                 args.query, kinds=args.kind, symbol=args.symbol, topic=args.topic, limit=args.limit)})

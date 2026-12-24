@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 TZ = timezone(timedelta(hours=8))
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 OBSERVATION_KINDS = (
     "news", "announcement", "macro", "weather", "market", "position", "fundamental", "note",
@@ -228,6 +228,7 @@ CREATE TABLE IF NOT EXISTS prediction (
     target_low REAL,
     target_high REAL,
     expiry TEXT,
+    interval TEXT NOT NULL DEFAULT 'd',
     settlement_rule TEXT,
     status TEXT NOT NULL DEFAULT 'open',
     created_at TEXT NOT NULL,
@@ -251,9 +252,14 @@ CREATE TABLE IF NOT EXISTS run (
     id TEXT PRIMARY KEY,
     thesis_id TEXT,
     name TEXT,
+    goal TEXT,
     variant TEXT,
     spec_json TEXT,
     status TEXT NOT NULL DEFAULT 'pending',
+    command TEXT,
+    config_path TEXT,
+    data_manifest TEXT,
+    data_fingerprint TEXT,
     result_json TEXT,
     artifact_path TEXT,
     created_at TEXT NOT NULL,
@@ -265,10 +271,23 @@ CREATE TABLE IF NOT EXISTS decision (
     thesis_id TEXT,
     opportunity_id TEXT,
     role TEXT NOT NULL,
+    stage TEXT,
+    actor TEXT,
     choice TEXT,
     reason TEXT,
     decided_at TEXT,
     created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS opportunity (
+    id TEXT PRIMARY KEY,
+    thesis_id TEXT,
+    symbol TEXT,
+    title TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    note TEXT,
+    meta_json TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS job (
@@ -326,10 +345,15 @@ class ResearchStore:
         cur = self.conn.cursor()
         cur.executescript(SCHEMA)
         row = cur.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+        old_version = int(row["value"]) if row is not None else 0
+        if old_version > SCHEMA_VERSION:
+            raise RuntimeError(f"research.db schema 版本 {old_version} 高于当前程序支持的 {SCHEMA_VERSION}")
+        if old_version < 2:
+            self._migrate_v2(cur)
         if row is None:
             cur.execute("INSERT INTO meta(key, value) VALUES('schema_version', ?)", (str(SCHEMA_VERSION),))
-        elif int(row["value"]) > SCHEMA_VERSION:
-            raise RuntimeError(f"research.db schema 版本 {row['value']} 高于当前程序支持的 {SCHEMA_VERSION}")
+        elif old_version < SCHEMA_VERSION:
+            cur.execute("UPDATE meta SET value=? WHERE key='schema_version'", (str(SCHEMA_VERSION),))
         # FTS5 索引（trigram 支持中文 >=3 字子串；<3 字查询由 LIKE 兜底）
         try:
             cur.execute(
@@ -342,6 +366,26 @@ class ResearchStore:
                 "kind, ref_id, title, content)"
             )
         self.conn.commit()
+
+    def _add_column_if_missing(self, cur: sqlite3.Cursor, table: str, column: str, decl: str) -> None:
+        cols = {r[1] for r in cur.execute(f"PRAGMA table_info({table})").fetchall()}
+        if column not in cols:
+            cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+
+    def _migrate_v2(self, cur: sqlite3.Cursor) -> None:
+        """v0.2.1/v0.2.2 轻结构扩展：run/decision/prediction 新列 + opportunity 表。"""
+        for col, decl in [
+            ("goal", "TEXT"), ("command", "TEXT"), ("config_path", "TEXT"),
+            ("data_manifest", "TEXT"), ("data_fingerprint", "TEXT"),
+        ]:
+            self._add_column_if_missing(cur, "run", col, decl)
+        for col, decl in [("stage", "TEXT"), ("actor", "TEXT")]:
+            self._add_column_if_missing(cur, "decision", col, decl)
+        self._add_column_if_missing(cur, "prediction", "interval", "TEXT DEFAULT 'd'")
+        cur.execute("""CREATE TABLE IF NOT EXISTS opportunity (
+            id TEXT PRIMARY KEY, thesis_id TEXT, symbol TEXT, title TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open', note TEXT, meta_json TEXT,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""")
 
     def schema_version(self) -> int:
         row = self.conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
@@ -636,11 +680,17 @@ class ResearchStore:
             "next_review_at,status,reason,created_at FROM thesis_version WHERE thesis_id=? ORDER BY version",
             (thesis_id,))
         t["evidence"] = self._rows("SELECT * FROM evidence WHERE thesis_id=? ORDER BY created_at", (thesis_id,))
-        t["predictions"] = self._rows("SELECT * FROM prediction WHERE thesis_id=? ORDER BY created_at", (thesis_id,))
+        preds = self._rows("SELECT * FROM prediction WHERE thesis_id=? ORDER BY created_at", (thesis_id,))
+        for pr in preds:
+            pr["outcome"] = self.get_outcome(pr["id"])
+        t["predictions"] = preds
+        t["decisions"] = self.list_decisions(thesis_id=thesis_id)
+        t["experiments"] = self.list_experiments(thesis_id=thesis_id)
         return t
 
     def list_theses(self, status: str | None = None, symbol: str | None = None,
-                    topic: str | None = None, limit: int = 200) -> list[dict]:
+                    topic: str | None = None, parent_id: str | None = None,
+                    limit: int = 200) -> list[dict]:
         where, params = ["1=1"], []
         if status:
             where.append("status=?"); params.append(status)
@@ -648,8 +698,17 @@ class ResearchStore:
             where.append("upper(symbol)=upper(?)"); params.append(symbol)
         if topic:
             where.append("topic=?"); params.append(topic)
+        if parent_id:
+            where.append("parent_id=?"); params.append(parent_id)
         sql = f"SELECT * FROM thesis WHERE {' AND '.join(where)} ORDER BY updated_at DESC LIMIT ?"
         return self._rows(sql, tuple(params) + (limit,))
+
+    def link_thesis(self, thesis_id: str, parent_id: str | None, reason: str = "link parent") -> dict:
+        """设置/清除父问题（走版本化修订，保留历史）。"""
+        return self.revise_thesis(thesis_id, reason=reason or "link parent", parent_id=parent_id or None)
+
+    def thesis_children(self, parent_id: str) -> list[dict]:
+        return self.list_theses(parent_id=parent_id, limit=10000)
 
     def add_evidence(self, thesis_id: str | None, stance: str, title: str, *, url: str | None = None,
                      excerpt: str | None = None, content: str | None = None, raw_path: str | None = None,
@@ -696,11 +755,11 @@ class ResearchStore:
         self.conn.commit()
         return row
 
-    def add_prediction(self, thesis_id: str, *, symbol: str, direction: str, expiry: Any,
+    def add_prediction(self, thesis_id: str | None = None, *, symbol: str, direction: str, expiry: Any,
                        target_low: float | None = None, target_high: float | None = None,
                        baseline_price: float | None = None, baseline_at: Any = None,
-                       settlement_rule: str | None = None) -> dict:
-        if not self._one("SELECT id FROM thesis WHERE id=?", (thesis_id,)):
+                       interval: str = "d", settlement_rule: str | None = None) -> dict:
+        if thesis_id and not self._one("SELECT id FROM thesis WHERE id=?", (thesis_id,)):
             raise ValueError(f"thesis 不存在：{thesis_id}")
         if direction not in DIRECTIONS:
             raise ValueError(f"方向应为 {DIRECTIONS}")
@@ -711,21 +770,317 @@ class ResearchStore:
         row = dict(id=pid, thesis_id=thesis_id, symbol=symbol, baseline_at=normalize_dt(baseline_at, now),
                    baseline_price=baseline_price, direction=direction,
                    target_low=target_low, target_high=target_high,
-                   expiry=normalize_dt(expiry), settlement_rule=settlement_rule, status="open", created_at=now)
+                   expiry=normalize_dt(expiry), interval=interval or "d",
+                   settlement_rule=settlement_rule, status="open", created_at=now)
         self.conn.execute(
             "INSERT INTO prediction(id,thesis_id,symbol,baseline_at,baseline_price,direction,target_low,"
-            "target_high,expiry,settlement_rule,status,created_at) VALUES(:id,:thesis_id,:symbol,:baseline_at,"
-            ":baseline_price,:direction,:target_low,:target_high,:expiry,:settlement_rule,:status,:created_at)", row)
-        self.add_link("thesis", thesis_id, "prediction", pid, "predicts")
+            "target_high,expiry,interval,settlement_rule,status,created_at) VALUES(:id,:thesis_id,:symbol,:baseline_at,"
+            ":baseline_price,:direction,:target_low,:target_high,:expiry,:interval,:settlement_rule,:status,:created_at)", row)
+        if thesis_id:
+            self.add_link("thesis", thesis_id, "prediction", pid, "predicts")
         self.conn.commit()
         return row
 
-    # ---------------- 通用 link / job / decision / run 预留 ----------------
+    # ---------------- 通用 link / job / decision / run ----------------
     def add_link(self, from_type: str, from_id: str, to_type: str, to_id: str,
                  relation: str, note: str | None = None) -> None:
         self.conn.execute(
             "INSERT OR IGNORE INTO link(from_type,from_id,to_type,to_id,relation,note,created_at) "
             "VALUES(?,?,?,?,?,?,?)", (from_type, from_id, to_type, to_id, relation, note, now_iso()))
+
+    def list_links(self, from_type: str | None = None, from_id: str | None = None,
+                   to_type: str | None = None, to_id: str | None = None, limit: int = 500) -> list[dict]:
+        where, params = ["1=1"], []
+        for col, val in (("from_type", from_type), ("from_id", from_id), ("to_type", to_type), ("to_id", to_id)):
+            if val:
+                where.append(f"{col}=?"); params.append(val)
+        return self._rows(f"SELECT * FROM link WHERE {' AND '.join(where)} ORDER BY created_at DESC LIMIT ?",
+                          tuple(params) + (limit,))
+
+    # ---------------- v0.2.1 研究实验 / run（模型自主） ----------------
+    @staticmethod
+    def _dumps(value: Any) -> str | None:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            return value
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
+
+    @staticmethod
+    def _maybe_json(text: str | None) -> Any:
+        if text is None:
+            return None
+        try:
+            return json.loads(text)
+        except Exception:
+            return text
+
+    def _decode_run(self, row: dict) -> dict:
+        out = dict(row)
+        for k in ("spec_json", "result_json", "data_manifest", "meta_json"):
+            if k in out:
+                out[k[:-5] if k.endswith("_json") else k] = self._maybe_json(out.get(k))
+        return out
+
+    def create_experiment(self, name: str, *, thesis_id: str | None = None, goal: str | None = None,
+                          spec: Any = None, status: str = "pending", command: str | None = None,
+                          config_path: str | None = None, data_manifest: Any = None,
+                          data_fingerprint: str | None = None, result: Any = None,
+                          artifact_path: str | None = None, variant: str | None = None) -> dict:
+        name = (name or "").strip()
+        if not name:
+            raise ValueError("experiment 需要 name")
+        if thesis_id and not self._one("SELECT id FROM thesis WHERE id=?", (thesis_id,)):
+            raise ValueError(f"thesis 不存在：{thesis_id}")
+        manifest_text = self._dumps(data_manifest) if data_manifest is not None else None
+        if manifest_text and not data_fingerprint:
+            data_fingerprint = hashlib.sha256(manifest_text.encode("utf-8")).hexdigest()[:16]
+        now = now_iso()
+        rid = self._next_id("RUN", "run")
+        row = dict(id=rid, thesis_id=thesis_id, name=name, goal=goal, variant=variant,
+                   spec_json=self._dumps(spec) if spec is not None else "{}", status=status,
+                   command=command, config_path=config_path, data_manifest=manifest_text,
+                   data_fingerprint=data_fingerprint,
+                   result_json=self._dumps(result) if result is not None else None,
+                   artifact_path=artifact_path, created_at=now, updated_at=now)
+        self.conn.execute(
+            "INSERT INTO run(id,thesis_id,name,goal,variant,spec_json,status,command,config_path,"
+            "data_manifest,data_fingerprint,result_json,artifact_path,created_at,updated_at) "
+            "VALUES(:id,:thesis_id,:name,:goal,:variant,:spec_json,:status,:command,:config_path,"
+            ":data_manifest,:data_fingerprint,:result_json,:artifact_path,:created_at,:updated_at)", row)
+        if thesis_id:
+            self.add_link("thesis", thesis_id, "run", rid, "experiment")
+        self.conn.commit()
+        return self._decode_run(self._one("SELECT * FROM run WHERE id=?", (rid,)) or {})
+
+    def update_experiment(self, run_id: str, **changes) -> dict:
+        cur = self._one("SELECT * FROM run WHERE id=?", (run_id,))
+        if not cur:
+            raise ValueError(f"experiment 不存在：{run_id}")
+        allowed = {"name", "goal", "variant", "spec_json", "status", "command", "config_path",
+                   "data_manifest", "data_fingerprint", "result_json", "artifact_path"}
+        # 接受友好参数 spec/result/data_manifest -> *_json
+        mapping = {"spec": "spec_json", "result": "result_json", "data_manifest": "data_manifest"}
+        for k, target in mapping.items():
+            if k in changes and changes[k] is not None:
+                changes[target] = self._dumps(changes[k])
+        updates = {}
+        for k, v in changes.items():
+            if k in allowed and v is not None:
+                updates[k] = v
+        if not updates:
+            raise ValueError("没有可更新的 experiment 字段")
+        updates["updated_at"] = now_iso()
+        self.conn.execute(f"UPDATE run SET {', '.join(f'{k}=?' for k in updates)} WHERE id=?",
+                          tuple(updates.values()) + (run_id,))
+        self.conn.commit()
+        return self._decode_run(self._one("SELECT * FROM run WHERE id=?", (run_id,)) or {})
+
+    def get_experiment(self, run_id: str) -> dict | None:
+        row = self._one("SELECT * FROM run WHERE id=?", (run_id,))
+        return self._decode_run(row) if row else None
+
+    def list_experiments(self, thesis_id: str | None = None, status: str | None = None,
+                         limit: int = 200) -> list[dict]:
+        where, params = ["1=1"], []
+        if thesis_id:
+            where.append("thesis_id=?"); params.append(thesis_id)
+        if status:
+            where.append("status=?"); params.append(status)
+        rows = self._rows(f"SELECT * FROM run WHERE {' AND '.join(where)} ORDER BY created_at DESC LIMIT ?",
+                          tuple(params) + (limit,))
+        return [self._decode_run(r) for r in rows]
+
+    def compare_experiments(self, ids: list[str]) -> list[dict]:
+        return [self.get_experiment(i) or {"id": i, "missing": True} for i in ids]
+
+    def experiment_stats(self, run_id: str) -> dict:
+        """可选统计辅助：样本量/t 值/近似 luck-bar，仅作参考，不阻断研究。"""
+        import math
+        exp = self.get_experiment(run_id)
+        if not exp:
+            raise ValueError(f"experiment 不存在：{run_id}")
+        result = exp.get("result")
+        result = result if isinstance(result, dict) else {}
+        returns = result.get("returns")
+        if not isinstance(returns, list):
+            returns = []
+        vals = [float(x) for x in returns if isinstance(x, (int, float))]
+        n = len(vals)
+        mean = sum(vals) / n if n else None
+        std = None
+        t_stat = None
+        if n > 1:
+            var = sum((x - mean) ** 2 for x in vals) / (n - 1)
+            std = math.sqrt(var)
+            if std > 0:
+                t_stat = mean / (std / math.sqrt(n))
+        # 同一 thesis（或同类）已有实验数作为尝试次数参考
+        if exp.get("thesis_id"):
+            trials = len(self.list_experiments(thesis_id=exp["thesis_id"], limit=10000))
+        else:
+            trials = len(self.list_experiments(limit=10000))
+        luck_t = math.sqrt(2 * math.log(max(trials, 1))) + 0.5
+        return {
+            "experiment_id": run_id, "sample_size": n, "mean": mean, "std": std,
+            "t_stat": t_stat, "trial_count_reference": trials, "approx_luck_t": luck_t,
+            "above_luck_bar": (t_stat is not None and t_stat >= luck_t),
+            "advisory": True,
+            "note": "参考指标，不是强制门禁；模型可自行决定是否采信/继续研究",
+        }
+
+    # ---------------- v0.2.2 决策 / opportunity / prediction / outcome / stats ----------------
+    def add_decision(self, *, choice: str | None = None, thesis_id: str | None = None,
+                     opportunity_id: str | None = None, role: str | None = None,
+                     stage: str | None = None, actor: str | None = None, reason: str | None = None,
+                     decided_at: Any = None) -> dict:
+        if thesis_id and not self._one("SELECT id FROM thesis WHERE id=?", (thesis_id,)):
+            raise ValueError(f"thesis 不存在：{thesis_id}")
+        if opportunity_id and not self._one("SELECT id FROM opportunity WHERE id=?", (opportunity_id,)):
+            raise ValueError(f"opportunity 不存在：{opportunity_id}")
+        if not (choice or reason or role or stage or actor):
+            raise ValueError("decision 至少需要 choice/reason 或 role/stage/actor")
+        now = now_iso()
+        did = self._next_id("DEC", "decision")
+        row = dict(id=did, thesis_id=thesis_id, opportunity_id=opportunity_id,
+                   role=role or stage or actor or "note", stage=stage, actor=actor,
+                   choice=choice, reason=reason, decided_at=normalize_dt(decided_at, now), created_at=now)
+        self.conn.execute(
+            "INSERT INTO decision(id,thesis_id,opportunity_id,role,stage,actor,choice,reason,decided_at,created_at) "
+            "VALUES(:id,:thesis_id,:opportunity_id,:role,:stage,:actor,:choice,:reason,:decided_at,:created_at)", row)
+        self.conn.commit()
+        return row
+
+    def list_decisions(self, thesis_id: str | None = None, opportunity_id: str | None = None,
+                       limit: int = 200) -> list[dict]:
+        where, params = ["1=1"], []
+        if thesis_id:
+            where.append("thesis_id=?"); params.append(thesis_id)
+        if opportunity_id:
+            where.append("opportunity_id=?"); params.append(opportunity_id)
+        return self._rows(f"SELECT * FROM decision WHERE {' AND '.join(where)} ORDER BY decided_at DESC, id DESC LIMIT ?",
+                          tuple(params) + (limit,))
+
+    def add_opportunity(self, title: str, *, symbol: str | None = None, thesis_id: str | None = None,
+                        status: str = "open", note: str | None = None, meta: Any = None) -> dict:
+        title = (title or "").strip()
+        if not title:
+            raise ValueError("opportunity 需要 title")
+        if thesis_id and not self._one("SELECT id FROM thesis WHERE id=?", (thesis_id,)):
+            raise ValueError(f"thesis 不存在：{thesis_id}")
+        now = now_iso()
+        oid = self._next_id("OPP", "opportunity")
+        row = dict(id=oid, thesis_id=thesis_id, symbol=symbol, title=title, status=status, note=note,
+                   meta_json=self._dumps(meta) if meta is not None else None, created_at=now, updated_at=now)
+        self.conn.execute(
+            "INSERT INTO opportunity(id,thesis_id,symbol,title,status,note,meta_json,created_at,updated_at) "
+            "VALUES(:id,:thesis_id,:symbol,:title,:status,:note,:meta_json,:created_at,:updated_at)", row)
+        self.conn.commit()
+        return self._decode_run(row)
+
+    def update_opportunity(self, opp_id: str, **changes) -> dict:
+        cur = self._one("SELECT * FROM opportunity WHERE id=?", (opp_id,))
+        if not cur:
+            raise ValueError(f"opportunity 不存在：{opp_id}")
+        allowed = {"title", "symbol", "thesis_id", "status", "note"}
+        updates = {k: v for k, v in changes.items() if k in allowed and v is not None}
+        if "meta" in changes and changes["meta"] is not None:
+            updates["meta_json"] = self._dumps(changes["meta"])
+        if not updates:
+            raise ValueError("没有可更新的 opportunity 字段")
+        updates["updated_at"] = now_iso()
+        self.conn.execute(f"UPDATE opportunity SET {', '.join(f'{k}=?' for k in updates)} WHERE id=?",
+                          tuple(updates.values()) + (opp_id,))
+        self.conn.commit()
+        return self._decode_run(self._one("SELECT * FROM opportunity WHERE id=?", (opp_id,)) or {})
+
+    def list_opportunities(self, status: str | None = None, limit: int = 200) -> list[dict]:
+        if status:
+            rows = self._rows("SELECT * FROM opportunity WHERE status=? ORDER BY updated_at DESC LIMIT ?", (status, limit))
+        else:
+            rows = self._rows("SELECT * FROM opportunity ORDER BY updated_at DESC LIMIT ?", (limit,))
+        return [self._decode_run(r) for r in rows]
+
+    def list_predictions(self, status: str | None = None, thesis_id: str | None = None,
+                         limit: int = 500) -> list[dict]:
+        where, params = ["1=1"], []
+        if status:
+            where.append("status=?"); params.append(status)
+        if thesis_id:
+            where.append("thesis_id=?"); params.append(thesis_id)
+        rows = self._rows(f"SELECT * FROM prediction WHERE {' AND '.join(where)} ORDER BY created_at DESC LIMIT ?",
+                          tuple(params) + (limit,))
+        for r in rows:
+            r["outcome"] = self.get_outcome(r["id"])
+        return rows
+
+    def get_outcome(self, prediction_id: str) -> dict | None:
+        return self._one("SELECT * FROM outcome WHERE prediction_id=? ORDER BY settled_at DESC LIMIT 1", (prediction_id,))
+
+    def record_outcome(self, prediction_id: str, *, settled_at: Any, price: float | None,
+                       change_pct: float | None, direction_hit: int | None,
+                       max_adverse: float | None = None, note: str | None = None) -> dict:
+        pred = self._one("SELECT * FROM prediction WHERE id=?", (prediction_id,))
+        if not pred:
+            raise ValueError(f"prediction 不存在：{prediction_id}")
+        existing = self.get_outcome(prediction_id)
+        if existing:
+            return existing
+        now = now_iso()
+        oid = self._next_id("OUT", "outcome")
+        row = dict(id=oid, prediction_id=prediction_id, settled_at=normalize_dt(settled_at, now),
+                   price=price, change_pct=change_pct, direction_hit=direction_hit,
+                   max_adverse=max_adverse, note=note, created_at=now)
+        self.conn.execute(
+            "INSERT INTO outcome(id,prediction_id,settled_at,price,change_pct,direction_hit,max_adverse,note,created_at) "
+            "VALUES(:id,:prediction_id,:settled_at,:price,:change_pct,:direction_hit,:max_adverse,:note,:created_at)", row)
+        self.conn.execute("UPDATE prediction SET status='settled' WHERE id=?", (prediction_id,))
+        self.conn.commit()
+        return row
+
+    def list_outcomes(self, limit: int = 500) -> list[dict]:
+        rows = self._rows(
+            "SELECT o.*, p.symbol, p.direction, p.thesis_id, p.target_low, p.target_high, p.expiry, p.baseline_price "
+            "FROM outcome o JOIN prediction p ON p.id=o.prediction_id ORDER BY o.settled_at DESC LIMIT ?", (limit,))
+        return rows
+
+    def stats(self) -> dict:
+        """原始统计（不做固定分桶/固定门槛）：命中率、样本量、按标的/主题/信心分组、最近结果。"""
+        preds = self._rows(
+            "SELECT p.*, o.id AS outcome_id, o.settled_at, o.price AS outcome_price, "
+            "o.change_pct, o.direction_hit, o.max_adverse, t.confidence AS thesis_confidence, t.topic AS thesis_topic "
+            "FROM prediction p LEFT JOIN outcome o ON o.prediction_id=p.id "
+            "LEFT JOIN thesis t ON t.id=p.thesis_id ORDER BY p.created_at")
+        total = len(preds)
+        settled = [p for p in preds if p.get("direction_hit") is not None]
+        hits = sum(1 for p in settled if int(p["direction_hit"]) == 1)
+
+        def group(key_fn: dict):
+            out: dict = {}
+            for p in settled:
+                k = key_fn(p)
+                g = out.setdefault(k, {"n": 0, "hits": 0})
+                g["n"] += 1; g["hits"] += int(p["direction_hit"] == 1)
+            for g in out.values():
+                g["hit_rate"] = (g["hits"] / g["n"]) if g["n"] else None
+            return out
+
+        by_symbol = group(lambda p: p.get("symbol") or "unknown")
+        by_direction = group(lambda p: p.get("direction") or "unknown")
+        by_topic = group(lambda p: p.get("thesis_topic") or "unassigned")
+        by_confidence = group(lambda p: (
+            "<50" if (p.get("thesis_confidence") is not None and p["thesis_confidence"] < 50) else
+            "50-69" if (p.get("thesis_confidence") is not None and p["thesis_confidence"] < 70) else
+            "70-84" if (p.get("thesis_confidence") is not None and p["thesis_confidence"] < 85) else
+            ">=85" if p.get("thesis_confidence") is not None else "unassigned"))
+        recent = self.list_outcomes(limit=20)
+        return {
+            "total_predictions": total, "settled": len(settled), "open": total - len(settled),
+            "hits": hits, "hit_rate": (hits / len(settled)) if settled else None,
+            "by_symbol": by_symbol, "by_direction": by_direction,
+            "by_topic": by_topic, "by_confidence": by_confidence,
+            "recent_outcomes": recent,
+        }
 
     # ---------------- 检索 ----------------
     def _fts(self, query: str, kinds: list[str] | None, limit: int) -> list[dict]:
@@ -831,9 +1186,13 @@ class ResearchStore:
                 if len(theses) >= limit:
                     break
         theses = theses[:limit]
+        decisions = []
         for t in theses:
-            t["predictions"] = self._rows(
-                "SELECT * FROM prediction WHERE thesis_id=? ORDER BY created_at", (t["id"],))
+            preds = self._rows("SELECT * FROM prediction WHERE thesis_id=? ORDER BY created_at", (t["id"],))
+            for pr in preds:
+                pr["outcome"] = self.get_outcome(pr["id"])
+            t["predictions"] = preds
+            decisions.extend(self.list_decisions(thesis_id=t["id"], limit=limit))
         # 事件/观察/证据：按问题词与 symbol/topic 检索
         events: list[dict] = []
         observations: list[dict] = []
@@ -885,7 +1244,7 @@ class ResearchStore:
             "summary": summary,
             "guidance": "回答前请区分：继承 / 修订 / 推翻 / 新增；引用旧观点时标注 thesis ID；对反证与替代解释分别列出。",
             "theses": theses, "events": events, "observations": observations, "evidence": evidence,
-            "conflicts": conflicts,
+            "conflicts": conflicts, "decisions": decisions,
         }
 
     # ---------------- 会话沉淀 ----------------
