@@ -259,6 +259,7 @@ python scripts/data_wizard.py        # 图形数据导入向导（需 tkinter）
 - **v0.2.3** ✅ — 基础加固：Skill 自由度检查（触发词/常识/默认选择/逃生舱，轻量 checklist）与行情数据源可配置降级链（记录实际 source、校验口径）。
 - **v0.3.0** ✅ — 通用原语工具层：`record(kind,payload)`（内部按 kind 校验）、`query(text,filters)`；`market`/`web`/`exec` 归类；`record(kind="monitor")` 订阅入口；旧 CLI 兼容。
 - **v0.4.0** ✅ — 右侧多 Tab 研究面板（默认安装、开箱即用）：`/today`（重点行情 glance + 今日要复核 + 最近动态 + 快速输入）、`/watchlist`（分组自选 Carousel/表格 + sparkline + K 线展开）、`/research`（观点/版本/证据/预测/实验）、`/notes`（交易笔记/决策/机会时间线 + 快速记录）、`/news`（新闻/公告/宏观/事件流）、`/review`（stats/outcome/复盘/日历）、`/data`（数据集/更新/导入）；统一 `scripts/ui_data.py`；全部 tab/工具/skill 随包默认注册；不依赖 MCP Apps、不 fork pi-web。设计见 [docs/UI_DESIGN.md](docs/UI_DESIGN.md)。
+- **v0.4.1（可选）** — 多市场数据源 Provider：裁剪接入 PanWatch `packages/marketdata`（MIT，仅 `httpx`；不引入 FastAPI/DB/TradingAgents/PWA/MCP/UI）；适配 HK/US/CN 报价与日K到现有 DTO/数据湖（`adj=""`，记录实际 `panwatch:<vendor>`）；接入 `config/data_sources.toml` 降级链，默认仍 AKShare；events/flash_news/news/fundamentals 实抓验证后按需写入 observation；禁用时不回归现有链路。
 - **【验证检查点】** — v0.4.0 后用至少一个完整季度真实使用，看 `stats`/`verify.py` 的真实命中率/校准与复盘使用；建议 ≥20 条已结算预测、跨 ≥3 品种/主题；未满足不启动 v0.5.0。
 - **v0.5.0** — 持续追踪（规则筛选候选 + 模型判断两层）：筛选层（channels.tsv/阈值/去重/冷却 + 极简 series/events）、判断层（定时新会话读候选+历史上下文写回 `research.db`）、只做收件箱（不做多通道推送）；工作台可见 + `session_start` 提醒；取消场景模板。
 - **v0.6.0** — 深度研究与主题沉淀：原则性 deep-research skill（反证/替代解释/来源可追溯/不确定就明说/历史案例先选后揭示）；主题 summary 作为研究自然产出（不建独立 wiki 编译系统）；跨会话融合并入 `query`。
@@ -447,6 +448,7 @@ tests/            unit tests
 - **v0.2.3** ✅ — foundation hardening: research skill freedom checklist (triggers/common knowledge/default choice/escape hatch) and configurable market-data fallback chain (actual source recorded and validated).
 - **v0.3.0** ✅ — universal primitives: `record(kind,payload)` with per-kind validation, `query(text,filters)`, `market`/`web`/`exec` taxonomy, `record(kind="monitor")` subscription entry, backwards-compatible CLI.
 - **v0.4.0** ✅ — right-side multi-tab research panel (installed by default, ready to use): `/today` (market glance + due review + recent timeline + quick input), `/watchlist` (grouped Carousel/table + sparkline + K-line expand), `/research` (theses/versions/evidence/predictions/experiments), `/notes` (trade notes/decisions/opportunities timeline + quick record), `/news` (news/announcements/macro/event feed), `/review` (stats/outcomes/review/calendar), `/data` (datasets/update/import); shared `scripts/ui_data.py`; all tabs/tools/skills registered by default; no MCP Apps dependency, no pi-web fork. Design: [docs/UI_DESIGN.md](docs/UI_DESIGN.md).
+- **v0.4.1 (optional)** — multi-market data provider: trim-integrate PanWatch `packages/marketdata` (MIT, `httpx` only; no FastAPI/DB/TradingAgents/PWA/MCP/UI); adapt HK/US/CN quotes and daily klines to existing DTO/data lake schema (`adj=""`, record actual `panwatch:<vendor>`); wire into `config/data_sources.toml` fallback chain, AKShare stays default; events/flash_news/news/fundamentals only after live validation into observation; disabled provider causes no regression.
 - **Validation checkpoint** — use v0.2.3–v0.4.0 for at least a full quarter; review real hit rate/calibration via `stats`/`verify.py` (suggest ≥20 settled predictions across ≥3 symbols/themes); do not start v0.5.0 without preliminary evidence.
 - **v0.5.0** — continuous tracking (candidate filter + model judgment): filter layer (channels.tsv/thresholds/dedupe/cooldown + minimal series/events), judgment layer (scheduled fresh session reads candidates + `query` history, writes `research.db`), inbox only (no multi-channel push); visible workbench + `session_start` reminder; no scenario templates.
 - **v0.6.0** — deep research & topic sedimentation: principle-based deep-research skill (counter-evidence/alternatives/traceable sources/state uncertainty/blind historical selection); topic summaries as natural research output (no standalone wiki compiler); cross-session recall folded into `query`.
@@ -485,6 +487,7 @@ Research and education only — not investment advice; no live trading. Market d
 | Parquet 数据湖读写、OHLC 校验、`_overview.json` | `thesisfolio/datalake.py` |
 | 数据需求推断、覆盖检查、manifest | `thesisfolio/dataflow.py` |
 | 数据源降级顺序配置 | `config/data_sources.toml`（`datacatalog.load_source_order`） |
+| 可选多市场 Provider（HK/US 报价/日K/资讯） | `thesisfolio/providers/panwatch.py`（v0.4.1，裁剪接入 PanWatch `packages/marketdata`，默认不启用） |
 | 数据根目录（`THESISFOLIO_DATA_DIR`） | `thesisfolio/paths.py` |
 | 回测/配置读取 | `thesisfolio/config.py`、`thesisfolio/backtest.py` |
 | 数据导入、更新、`ensure` | `scripts/data_import.py` |
@@ -790,7 +793,45 @@ python scripts/check_env.py
 
 ---
 
-## 【验证检查点】（流程节点，v0.4.0 完成后、v0.5.0 启动前）
+## v0.4.1 — 可选多市场数据源 Provider（PanWatch `packages/marketdata` 裁剪接入）
+
+目标：把 PanWatch 的 `packages/marketdata` 作为**可选 Provider** 接入 thesisfolio，补充港股/美股/A股多源报价、日 K、基本面/资讯能力；**不接入整个 PanWatch**（不引入 FastAPI/DB/TradingAgents/PWA/MCP server/UI），不改变现有 AKShare 默认链路与期货/复权/分钟能力。许可证 MIT，仅依赖 `httpx`（`yfinance` 可选）。
+
+- [ ] **0.4.1-01 依赖与许可**
+  - 只引入 PanWatch 仓库 `packages/marketdata` 子包（vendor 到 `third_party/panwatch_marketdata/` 或以可选依赖安装），不引入 `src/`/前端/数据库/AI 编排。
+  - 记录 MIT license 与来源版本到 `THIRD_PARTY_NOTICES.md`；`httpx` 缺失/Provider 禁用时自动跳过，不影响主程序启动。
+  - 随包/安装包默认携带代码与依赖，但通过 `config/data_sources.toml` 控制是否启用；默认仍 AKShare。
+  - 待确认：vendor 子包 vs 可选 pip 依赖；是否默认启用仅用于 HK/US 报价。
+- [ ] **0.4.1-02 Provider 适配器 `thesisfolio/providers/panwatch.py`**
+  - 封装 `MarketData(config=StaticConfigProvider(...))`；未安装/禁用时返回空并明确提示，不抛未捕获异常。
+  - `quotes([codes])` 标准化为现有 `datacatalog.quotes` DTO：`code/name/price/change/change_pct/source/time`；`source = "panwatch:<vendor>"`（如 tencent/sina/eastmoney）；时间统一 Asia/Shanghai。
+  - `klines(symbol, market, days)` 转数据湖 DataFrame：`datetime/open_price/high_price/low_price/close_price/volume/turnover/open_interest/market/source/adj`；**`adj=""` 如实标记不复权**；不覆盖现有期货/分钟/复权数据。
+  - 新增可选市场 `hk` / `us`（日线）；exchange 映射明确（如 HKEX/NASDAQ/NYSE），若 vn.py Exchange 不支持则数据湖/查询可读、不强行用于回测；`market/source` 写入 `_overview.json`/`data_manifest`。
+  - 失败/空数据返回明确错误或空，不静默污染已有数据；OHLC/时间校验复用 `datalake.normalize`。
+- [ ] **0.4.1-03 与现有数据源降级链集成**
+  - `config/data_sources.toml` 支持按市场配置 `akshare` 与 `panwatch` provider 顺序/启用开关；v0.2.3 的降级链可调用 PanWatch vendor 或保留现有 AKShare 东财→新浪路径。
+  - 记录实际命中 vendor（`akshare:eastmoney` / `panwatch:tencent` 等）到 Parquet/overview/manifest；健康度/失败可在 `/data` 面板查看（可选）。
+  - 现有 `data_import.py` 增加可选市场/Provider 路径或 `providers` 配置；旧命令与默认行为不变。
+  - 验收：启用 PanWatch 后，抓取港股/美股/A股报价/日K成功并记录实际 vendor；禁用时回退 AKShare/不影响现有测试。
+- [ ] **0.4.1-04 研究/资讯类数据（先验证再启用）**
+  - 第一阶段只接 `quotes` / `klines`（PanWatch 内测试最充分的类型）；验证真实网络结果、字段单位、时区、复权口径。
+  - 第二阶段按需接 `events` / `flash_news` / `news` / `fundamentals`：写入 `observation`（news/announcement/fundamental）或未来 `series`，不混入 bars；保存 `source/fetched_at/url/hash`。
+  - `capital_flow` / `dragon_tiger` / `margin` / `northbound` / `shareholders` / `dividend` 作为后续可选类型，按实际研究需要再开；PanWatch README 标注部分新类型字段待实抓校准，启用前必须先测试并记录字段验证结果。
+  - 不接入 PanWatch 的 MCP server / AI agent / 通知系统，避免与 pi/thesisfolio 重复。
+- [ ] **0.4.1-05 测试与隔离**
+  - 离线 mock vendor 响应：测试 quotes DTO、K线 schema/OHLC 校验、`adj=""`、实际 source 落库、行情时间 Asia/Shanghai、Provider 禁用时不 import/不影响启动。
+  - 契约测试：现有 AKShare 期货/分钟/回测/测试全部不回归；PanWatch 启用/禁用均可预测。
+  - 记录 license/source 版本；更新 `THIRD_PARTY_NOTICES.md`、`docs/data.md`、`AGENTS.md` 组件说明。
+- [ ] **0.4.1-06 工作台联动（不改 v0.4.0 结构）**
+  - `/watchlist`、`/today`、`/news`、`/research` 可通过现有 UI 数据接口展示 HK/US 标的/报价/相关 observation；K 线展开对已导入的 HK/US 日线可用；不新增 tab。
+  - `/data` 显示数据集 source（含 `panwatch:*`）与实际 provider 状态；无数据时保持空状态。
+  - 不把 PanWatch 的 UI/数据库接入工作台，UI 仍为 pi-web 7 tab。
+
+**v0.4.1 验收**：在配置启用 PanWatch `packages/marketdata` 后，可通过适配器获取港股/美股/A股报价与日K并正确记录实际 vendor/`adj=""`；基本面试点类型经实抓验证后才启用；Provider 禁用时现有 AKShare 链路、回测与 47+ 测试不受影响；项目只引入 marketdata 子包并补齐 MIT notice；不引入 PanWatch 的其他组件。
+
+---
+
+## 【验证检查点】（流程节点，v0.4.0（及可选 v0.4.1）完成后、v0.5.0 启动前）
 
 用 v0.2.3–v0.4.0 的成果真实使用**至少一个完整季度**，靠 `stats` / `verify.py` 看真实命中率与校准信号；**不满足初步证据不进入 v0.5.0**：
 
@@ -1312,6 +1353,7 @@ Event 状态建议：`rumor / reported / confirmed / implementing / revised / cl
 | **v0.2.3** ✅ | 基础加固：Skill 自由度检查与数据源降级 | 三个 research skill 轻量 checklist（触发词/常识/默认选择/逃生舱）；行情源按市场可配置降级链；每次下载记录实际 source 与校验口径 | 三 skill 通过检查；模拟主源超时自动降级并可在 manifest 追溯实际 source |
 | **v0.3.0** ✅ | 通用原语工具层 | `record(kind, payload)`（内部按 kind 校验）、`query(text, filters)`；`market`/`web`/`exec` 归类；`record(kind="monitor")` 订阅入口；pi 扩展薄封装；旧 CLI 兼容 | 仅用五原语完成“记录观点→检索历史→回测/验证→写入结论”；monitor 可登记；旧命令仍可用 |
 | **v0.4.0** ✅ | 右侧多 Tab 研究面板（默认安装、开箱即用） | `pi-web/v1/claim-ui` panel 多 Tab：`/today`（重点行情 glance + 今日要复核 + 最近动态 + 快速输入）、`/watchlist`（分组自选 Carousel/表格 + sparkline + K 线展开）、`/research`（观点/版本/证据/预测/实验）、`/notes`（交易笔记/决策/机会时间线 + 快速记录）、`/news`（新闻/公告/宏观/事件流）、`/review`（stats/outcome/复盘/日历）、`/data`（数据集/更新/导入）；统一 `scripts/ui_data.py`；K 线卡片面板内展开；全部 tab/工具/skill 随包默认注册，空数据有引导；不依赖 MCP Apps、不 fork pi-web | 全新安装后 7 个 tab 默认可用无需额外安装；今日可看行情与待复核；自选 Carousel/表格/K 线展开；研究/笔记/新闻/复盘/数据信息完整；空状态/错误态/320px 无溢出；刷新不阻塞聊天 |
+| **v0.4.1**（可选） | 多市场数据源 Provider（PanWatch `packages/marketdata` 裁剪） | 只引入 MIT `packages/marketdata` 子包（不引入 FastAPI/DB/TradingAgents/PWA/MCP/UI）；`thesisfolio/providers/panwatch.py` 适配 quotes/klines 为现有 DTO/数据湖 schema（HK/US/CN 日线，`adj=""`，记录实际 `panwatch:<vendor>`）；接入 v0.2.3 降级链/`config/data_sources.toml`，默认仍 AKShare；events/flash_news/news/fundamentals 先实抓验证后按需写入 observation；无 PanWatch UI/服务重复 | 启用后获取 HK/US/CN 报价与日K并记录实际 vendor/`adj=""`；禁用时现有 AKShare/回测/测试不回归；只引入 marketdata 子包并补 MIT notice；不引入 PanWatch 其他组件 |
 | **【验证检查点】** | 流程节点（非版本号） | v0.4.0 后用至少一个完整季度真实使用；看 `stats`/`verify.py` 的真实命中率与校准；建议 ≥20 条已结算预测、跨 ≥3 品种/主题 | 未满足初步证据不进入 v0.5.0；期间只修 bug/UI/数据质量 |
 | **v0.5.0** | 持续追踪（规则筛选候选 + 模型判断两层） | 筛选层（代码）：`channels.tsv`/AKShare/价格指标阈值、URL/哈希去重、冷却/安静时段、极简 `series/events` 数据入口；判断层（模型）：定时新会话、读候选 + `query` 历史上下文、写回 `research.db`；只做收件箱（不做多通道推送）；工作台可见 + `session_start` 提醒 | 关闭工作台后筛选层运行；同一事件只生成 1 条去重候选；跨多日演化正确追加同一 event；收件箱可追溯且有提醒 |
 | **v0.6.0** | 深度研究与主题沉淀 | 原则性 deep-research skill（反证/替代解释、来源可追溯、不确定就明说、历史案例先选后揭示）；主题 summary 作为研究自然产出（不建 `wiki.py` 独立编译系统）；跨会话融合并入 `query`；证据可追溯保护 | 新问题无固定模板产出带来源研究笔记；主题 summary 增量更新可追溯到 thesis/event |
@@ -1323,8 +1365,9 @@ Event 状态建议：`rumor / reported / confirmed / implementing / revised / cl
 ```text
 v0.2.3 基础加固（skill checklist + 数据源降级）
    └── v0.3.0 通用原语（record/query/market/web/exec）
-          └── v0.4.0 一页式工作台 UI（claim-ui）
-                 └── 【验证检查点：≥1 季度真实使用】
+          └── v0.4.0 多 Tab 研究面板（claim-ui）
+                 └── v0.4.1 可选 PanWatch marketdata Provider
+                        └── 【验证检查点：≥1 季度真实使用】
                         └── v0.5.0 持续追踪（筛选层 + 模型判断 + 收件箱）
                                └── v0.6.0 深度研究原则 + 主题沉淀
                                       └── v0.7.0 校准反哺（持续）

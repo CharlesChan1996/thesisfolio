@@ -236,7 +236,45 @@
 
 ---
 
-## 【验证检查点】（流程节点，v0.4.0 完成后、v0.5.0 启动前）
+## v0.4.1 — 可选多市场数据源 Provider（PanWatch `packages/marketdata` 裁剪接入）
+
+目标：把 PanWatch 的 `packages/marketdata` 作为**可选 Provider** 接入 thesisfolio，补充港股/美股/A股多源报价、日 K、基本面/资讯能力；**不接入整个 PanWatch**（不引入 FastAPI/DB/TradingAgents/PWA/MCP server/UI），不改变现有 AKShare 默认链路与期货/复权/分钟能力。许可证 MIT，仅依赖 `httpx`（`yfinance` 可选）。
+
+- [ ] **0.4.1-01 依赖与许可**
+  - 只引入 PanWatch 仓库 `packages/marketdata` 子包（vendor 到 `third_party/panwatch_marketdata/` 或以可选依赖安装），不引入 `src/`/前端/数据库/AI 编排。
+  - 记录 MIT license 与来源版本到 `THIRD_PARTY_NOTICES.md`；`httpx` 缺失/Provider 禁用时自动跳过，不影响主程序启动。
+  - 随包/安装包默认携带代码与依赖，但通过 `config/data_sources.toml` 控制是否启用；默认仍 AKShare。
+  - 待确认：vendor 子包 vs 可选 pip 依赖；是否默认启用仅用于 HK/US 报价。
+- [ ] **0.4.1-02 Provider 适配器 `thesisfolio/providers/panwatch.py`**
+  - 封装 `MarketData(config=StaticConfigProvider(...))`；未安装/禁用时返回空并明确提示，不抛未捕获异常。
+  - `quotes([codes])` 标准化为现有 `datacatalog.quotes` DTO：`code/name/price/change/change_pct/source/time`；`source = "panwatch:<vendor>"`（如 tencent/sina/eastmoney）；时间统一 Asia/Shanghai。
+  - `klines(symbol, market, days)` 转数据湖 DataFrame：`datetime/open_price/high_price/low_price/close_price/volume/turnover/open_interest/market/source/adj`；**`adj=""` 如实标记不复权**；不覆盖现有期货/分钟/复权数据。
+  - 新增可选市场 `hk` / `us`（日线）；exchange 映射明确（如 HKEX/NASDAQ/NYSE），若 vn.py Exchange 不支持则数据湖/查询可读、不强行用于回测；`market/source` 写入 `_overview.json`/`data_manifest`。
+  - 失败/空数据返回明确错误或空，不静默污染已有数据；OHLC/时间校验复用 `datalake.normalize`。
+- [ ] **0.4.1-03 与现有数据源降级链集成**
+  - `config/data_sources.toml` 支持按市场配置 `akshare` 与 `panwatch` provider 顺序/启用开关；v0.2.3 的降级链可调用 PanWatch vendor 或保留现有 AKShare 东财→新浪路径。
+  - 记录实际命中 vendor（`akshare:eastmoney` / `panwatch:tencent` 等）到 Parquet/overview/manifest；健康度/失败可在 `/data` 面板查看（可选）。
+  - 现有 `data_import.py` 增加可选市场/Provider 路径或 `providers` 配置；旧命令与默认行为不变。
+  - 验收：启用 PanWatch 后，抓取港股/美股/A股报价/日K成功并记录实际 vendor；禁用时回退 AKShare/不影响现有测试。
+- [ ] **0.4.1-04 研究/资讯类数据（先验证再启用）**
+  - 第一阶段只接 `quotes` / `klines`（PanWatch 内测试最充分的类型）；验证真实网络结果、字段单位、时区、复权口径。
+  - 第二阶段按需接 `events` / `flash_news` / `news` / `fundamentals`：写入 `observation`（news/announcement/fundamental）或未来 `series`，不混入 bars；保存 `source/fetched_at/url/hash`。
+  - `capital_flow` / `dragon_tiger` / `margin` / `northbound` / `shareholders` / `dividend` 作为后续可选类型，按实际研究需要再开；PanWatch README 标注部分新类型字段待实抓校准，启用前必须先测试并记录字段验证结果。
+  - 不接入 PanWatch 的 MCP server / AI agent / 通知系统，避免与 pi/thesisfolio 重复。
+- [ ] **0.4.1-05 测试与隔离**
+  - 离线 mock vendor 响应：测试 quotes DTO、K线 schema/OHLC 校验、`adj=""`、实际 source 落库、行情时间 Asia/Shanghai、Provider 禁用时不 import/不影响启动。
+  - 契约测试：现有 AKShare 期货/分钟/回测/测试全部不回归；PanWatch 启用/禁用均可预测。
+  - 记录 license/source 版本；更新 `THIRD_PARTY_NOTICES.md`、`docs/data.md`、`AGENTS.md` 组件说明。
+- [ ] **0.4.1-06 工作台联动（不改 v0.4.0 结构）**
+  - `/watchlist`、`/today`、`/news`、`/research` 可通过现有 UI 数据接口展示 HK/US 标的/报价/相关 observation；K 线展开对已导入的 HK/US 日线可用；不新增 tab。
+  - `/data` 显示数据集 source（含 `panwatch:*`）与实际 provider 状态；无数据时保持空状态。
+  - 不把 PanWatch 的 UI/数据库接入工作台，UI 仍为 pi-web 7 tab。
+
+**v0.4.1 验收**：在配置启用 PanWatch `packages/marketdata` 后，可通过适配器获取港股/美股/A股报价与日K并正确记录实际 vendor/`adj=""`；基本面试点类型经实抓验证后才启用；Provider 禁用时现有 AKShare 链路、回测与 47+ 测试不受影响；项目只引入 marketdata 子包并补齐 MIT notice；不引入 PanWatch 的其他组件。
+
+---
+
+## 【验证检查点】（流程节点，v0.4.0（及可选 v0.4.1）完成后、v0.5.0 启动前）
 
 用 v0.2.3–v0.4.0 的成果真实使用**至少一个完整季度**，靠 `stats` / `verify.py` 看真实命中率与校准信号；**不满足初步证据不进入 v0.5.0**：
 

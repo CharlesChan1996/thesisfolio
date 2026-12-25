@@ -20,6 +20,7 @@
 | Parquet 数据湖读写、OHLC 校验、`_overview.json` | `thesisfolio/datalake.py` |
 | 数据需求推断、覆盖检查、manifest | `thesisfolio/dataflow.py` |
 | 数据源降级顺序配置 | `config/data_sources.toml`（`datacatalog.load_source_order`） |
+| 可选多市场 Provider（HK/US 报价/日K/资讯） | `thesisfolio/providers/panwatch.py`（v0.4.1，裁剪接入 PanWatch `packages/marketdata`，默认不启用） |
 | 数据根目录（`THESISFOLIO_DATA_DIR`） | `thesisfolio/paths.py` |
 | 回测/配置读取 | `thesisfolio/config.py`、`thesisfolio/backtest.py` |
 | 数据导入、更新、`ensure` | `scripts/data_import.py` |

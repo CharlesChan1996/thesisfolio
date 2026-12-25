@@ -13,6 +13,7 @@
 | **v0.2.3** ✅ | 基础加固：Skill 自由度检查与数据源降级 | 三个 research skill 轻量 checklist（触发词/常识/默认选择/逃生舱）；行情源按市场可配置降级链；每次下载记录实际 source 与校验口径 | 三 skill 通过检查；模拟主源超时自动降级并可在 manifest 追溯实际 source |
 | **v0.3.0** ✅ | 通用原语工具层 | `record(kind, payload)`（内部按 kind 校验）、`query(text, filters)`；`market`/`web`/`exec` 归类；`record(kind="monitor")` 订阅入口；pi 扩展薄封装；旧 CLI 兼容 | 仅用五原语完成“记录观点→检索历史→回测/验证→写入结论”；monitor 可登记；旧命令仍可用 |
 | **v0.4.0** ✅ | 右侧多 Tab 研究面板（默认安装、开箱即用） | `pi-web/v1/claim-ui` panel 多 Tab：`/today`（重点行情 glance + 今日要复核 + 最近动态 + 快速输入）、`/watchlist`（分组自选 Carousel/表格 + sparkline + K 线展开）、`/research`（观点/版本/证据/预测/实验）、`/notes`（交易笔记/决策/机会时间线 + 快速记录）、`/news`（新闻/公告/宏观/事件流）、`/review`（stats/outcome/复盘/日历）、`/data`（数据集/更新/导入）；统一 `scripts/ui_data.py`；K 线卡片面板内展开；全部 tab/工具/skill 随包默认注册，空数据有引导；不依赖 MCP Apps、不 fork pi-web | 全新安装后 7 个 tab 默认可用无需额外安装；今日可看行情与待复核；自选 Carousel/表格/K 线展开；研究/笔记/新闻/复盘/数据信息完整；空状态/错误态/320px 无溢出；刷新不阻塞聊天 |
+| **v0.4.1**（可选） | 多市场数据源 Provider（PanWatch `packages/marketdata` 裁剪） | 只引入 MIT `packages/marketdata` 子包（不引入 FastAPI/DB/TradingAgents/PWA/MCP/UI）；`thesisfolio/providers/panwatch.py` 适配 quotes/klines 为现有 DTO/数据湖 schema（HK/US/CN 日线，`adj=""`，记录实际 `panwatch:<vendor>`）；接入 v0.2.3 降级链/`config/data_sources.toml`，默认仍 AKShare；events/flash_news/news/fundamentals 先实抓验证后按需写入 observation；无 PanWatch UI/服务重复 | 启用后获取 HK/US/CN 报价与日K并记录实际 vendor/`adj=""`；禁用时现有 AKShare/回测/测试不回归；只引入 marketdata 子包并补 MIT notice；不引入 PanWatch 其他组件 |
 | **【验证检查点】** | 流程节点（非版本号） | v0.4.0 后用至少一个完整季度真实使用；看 `stats`/`verify.py` 的真实命中率与校准；建议 ≥20 条已结算预测、跨 ≥3 品种/主题 | 未满足初步证据不进入 v0.5.0；期间只修 bug/UI/数据质量 |
 | **v0.5.0** | 持续追踪（规则筛选候选 + 模型判断两层） | 筛选层（代码）：`channels.tsv`/AKShare/价格指标阈值、URL/哈希去重、冷却/安静时段、极简 `series/events` 数据入口；判断层（模型）：定时新会话、读候选 + `query` 历史上下文、写回 `research.db`；只做收件箱（不做多通道推送）；工作台可见 + `session_start` 提醒 | 关闭工作台后筛选层运行；同一事件只生成 1 条去重候选；跨多日演化正确追加同一 event；收件箱可追溯且有提醒 |
 | **v0.6.0** | 深度研究与主题沉淀 | 原则性 deep-research skill（反证/替代解释、来源可追溯、不确定就明说、历史案例先选后揭示）；主题 summary 作为研究自然产出（不建 `wiki.py` 独立编译系统）；跨会话融合并入 `query`；证据可追溯保护 | 新问题无固定模板产出带来源研究笔记；主题 summary 增量更新可追溯到 thesis/event |
@@ -24,8 +25,9 @@
 ```text
 v0.2.3 基础加固（skill checklist + 数据源降级）
    └── v0.3.0 通用原语（record/query/market/web/exec）
-          └── v0.4.0 一页式工作台 UI（claim-ui）
-                 └── 【验证检查点：≥1 季度真实使用】
+          └── v0.4.0 多 Tab 研究面板（claim-ui）
+                 └── v0.4.1 可选 PanWatch marketdata Provider
+                        └── 【验证检查点：≥1 季度真实使用】
                         └── v0.5.0 持续追踪（筛选层 + 模型判断 + 收件箱）
                                └── v0.6.0 深度研究原则 + 主题沉淀
                                       └── v0.7.0 校准反哺（持续）
