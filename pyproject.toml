@@ -1,6 +1,6 @@
 [project]
 name = "thesisfolio"
-version = "0.2.2"
+version = "0.3.0"
 description = "Open-source AI investment research workbench for Chinese markets: AKShare -> Parquet data lake (DuckDB / vn.py), vn.py backtesting framework, pi + pi-web AI workspace."
 readme = { file = "README.md", content-type = "text/markdown" }
 license = { file = "LICENSE" }

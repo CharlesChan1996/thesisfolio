@@ -519,4 +519,47 @@ export default function research(pi: ExtensionAPI) {
       return { content: [{ type: "text", text: await runResearch(ctx, ["stats"]) }] };
     },
   });
+
+  pi.registerTool({
+    name: "research_record",
+    label: "统一记录",
+    description: "Universal write primitive record(kind, payload). kind: observation/event/event_update/thesis/thesis_revise/evidence/prediction/decision/run/experiment/experiment_update/outcome/opportunity/link/monitor. Per-kind schema validation is enforced in Python; old tools stay compatible.",
+    parameters: Type.Object({
+      kind: Type.String(),
+      payload: Type.String({ description: "JSON object string for the kind" }),
+    }),
+    async execute(_id, params, _s, _u, ctx) {
+      return { content: [{ type: "text", text: await runResearch(ctx, ["record", "--kind", params.kind, "--payload", params.payload]) }] };
+    },
+  });
+
+  pi.registerTool({
+    name: "research_query",
+    label: "统一检索",
+    description: "Universal query primitive query(text, filters). Returns search results, or a Research Brief with brief=true (equivalent to old context). Filters: kinds/symbol/topic/status/start/end.",
+    parameters: Type.Object({
+      text: Type.Optional(Type.String()),
+      kinds: Type.Optional(Type.Array(Type.String(), { description: "observation/event/thesis/evidence/run/decision/opportunity" })),
+      symbol: Type.Optional(Type.String()),
+      topic: Type.Optional(Type.String()),
+      status: Type.Optional(Type.String()),
+      start: Type.Optional(Type.String()),
+      end: Type.Optional(Type.String()),
+      limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200 })),
+      brief: Type.Optional(Type.Boolean()),
+    }),
+    async execute(_id, params, _s, _u, ctx) {
+      const args = ["query"];
+      if (params.text) args.push(params.text);
+      for (const k of params.kinds || []) args.push("--kind", k);
+      if (params.symbol) args.push("--symbol", params.symbol);
+      if (params.topic) args.push("--topic", params.topic);
+      if (params.status) args.push("--status", params.status);
+      if (params.start) args.push("--start", params.start);
+      if (params.end) args.push("--end", params.end);
+      if (params.limit) args.push("--limit", String(params.limit));
+      if (params.brief) args.push("--brief");
+      return { content: [{ type: "text", text: await runResearch(ctx, args) }] };
+    },
+  });
 }

@@ -86,8 +86,9 @@ def do_import(market: str, symbols: list[str], interval: str = "d", start: str |
                 log(f"[提示] {sym} 请求 {requested_adj}，数据源回退为不复权，元数据按不复权记录")
             # 复权序列必须全量替换，不能与旧数据合并（复权因子会随时间变化）
             effective_replace = bool(replace or (requested_adj and actual_adj == requested_adj))
+            actual_source = str(df["source"].iloc[0]) if "source" in df.columns and len(df) else "akshare"
             entry = datalake.write_bars(df, symbol=sym, exchange=ex, interval=interval, market=market,
-                                        source="akshare", adjust=actual_adj, replace=effective_replace)
+                                        source=actual_source, adjust=actual_adj, replace=effective_replace)
             log(f"[ OK ] {sym}.{ex} {entry['count']} 行  {entry['start'][:10]} ~ {entry['end'][:10]}")
             results.append({**entry, "ok": True})
         except Exception as e:  # 单个失败不影响其它品种
@@ -141,8 +142,9 @@ def do_update(log=print, only: set[tuple[str, str, str]] | None = None) -> list[
                 results.append(dict(symbol=sym, ok=False, error=f"adjust fallback: {adj}->{actual_adj or 'none'}"))
                 continue
             ex = e.get("exchange") or exchange_for(market, sym)
+            actual_source = str(df["source"].iloc[0]) if "source" in df.columns and len(df) else e.get("source", "akshare")
             entry = datalake.write_bars(df, symbol=sym, exchange=ex, interval=interval, market=market,
-                                        source=e.get("source", "akshare"), adjust=actual_adj, replace=replace)
+                                        source=actual_source, adjust=actual_adj, replace=replace)
             log(f"[ OK ] {sym} {entry['count']} 行 至 {entry['end'][:16]}")
             results.append({**entry, "ok": True})
         except Exception as ex2:

@@ -16,7 +16,9 @@ description: 在 thesisfolio 中使用研究记忆：记录和修订可证伪观
 
 ## 常用工具 / 命令
 
-对话里直接调用工具：`research_context`、`research_search`、`research_ingest`、`research_thesis_create`、`research_thesis_update`、`research_evidence_add`、`research_prediction_add`、`research_due`、`research_thesis_list`。
+默认优先用通用原语 `research_record` / `research_query`（旧工具仍兼容，用于细粒度操作）。
+
+对话里直接调用工具：`research_context`、`research_search`、`research_ingest`、`research_thesis_create`、`research_thesis_update`、`research_evidence_add`、`research_prediction_add`、`research_due`、`research_thesis_list`、`research_record`、`research_query`。
 
 命令行等价：
 
@@ -28,6 +30,8 @@ python scripts/research.py thesis_revise --id TH-0001 --confidence 55 --reason "
 python scripts/research.py evidence_add --thesis TH-0001 --stance oppose --title "..." --url ...
 python scripts/research.py prediction_add --thesis TH-0001 --symbol JM --direction long --expiry 2026-12-31
 python scripts/research.py search "焦煤"
+python scripts/research.py query "焦煤" --brief
+python scripts/research.py record --kind monitor --payload '{"name":"焦煤跟踪","symbols":["JM"],"keywords":["蒙古口岸"]}'
 ```
 
 ## 标准流程

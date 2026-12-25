@@ -17,11 +17,12 @@
 4. 未确认的条目不实现；确认后新增/修改代码必须带测试和验收记录。
 5. 每个版本完成时更新 `CHANGELOG.md`、`docs/roadmap.md`、本文件状态。
 
-## 当前基线：v0.2.2
+## 当前基线：v0.3.0
 
 - v0.1.2：数据湖 + `ensure` 工作流 + vn.py 回测 + pi/pi-web + 行情工具/面板 + AGENTS.md + 统一 thesisfolio 命名。
 - v0.2.0（✅）：研究信息分类与索引核心（SQLite-first）— schema v1、事件/转载去重、观点/证据/预测版本化、Context Builder、会话沉淀、CLI、pi `research` 扩展、`/research` 面板、`research-memory` skill。
-- v0.2.1/v0.2.2（2026-12-23 ✅）：轻结构实验/run 记录、自由 link/父子视图、可编辑 `research-method` skill；确定性 `verify.py` 无前视结算、自由决策记录、可选 opportunity、原始统计、可编辑 `research-review` skill、schema v2 迁移；37 tests passed。
+- v0.2.1/v0.2.2（2026-12-23 ✅）：轻结构实验/run 记录、自由 link/父子视图、可编辑 `research-method` skill；确定性 `verify.py` 无前视结算、自由决策记录、可选 opportunity、原始统计、可编辑 `research-review` skill、schema v2 迁移。
+- v0.2.3/v0.3.0（2026-12-23 ✅）：skill 自由度检查、数据源可配置降级与实际 source 落库；`record(kind,payload)` / `query(text,filters)` 通用原语、monitor 订阅入口、旧 CLI/扩展兼容；45 tests passed。
 
 ---
 
@@ -128,18 +129,20 @@
 
 目标：不新增用户功能，先把已有 skill 和数据获取按可维护、可追溯的方式过一遍。设计依据：确定性计算保持低自由度代码；开放式判断用可编辑 skill/提示；数据源失败要可观测、可追溯。
 
-- [ ] **0.2.3-01 三个现有 skill 的自由度检查（轻量 checklist）**
+- [x] **0.2.3-01 三个现有 skill 的自由度检查（轻量 checklist）**
   - 检查 `research-memory` / `research-method` / `research-review`：description/触发词是否清晰；正文是否在讲模型已知道的常识（PDF/SQLite 等）；遇到多种可选做法时是否给出默认选择 + 逃生舱，而不是罗列多个选项让模型纠结；是否把研究流程写死。
   - 正文过长（如超过约 500 行）时拆分引用文件，引用层级不超过一级；**行数只作 lint 提示，不作为硬性质量指标**。
   - 待确认：直接改完在 CHANGELOG 说明，还是每个 skill 写修改前后对比。
   - 验收：三个 skill 通过 checklist；抽查 3 个真实研究场景，模型不再因选项过多反复确认。
-- [ ] **0.2.3-02 行情数据源可配置降级链**
+- [x] **0.2.3-02 行情数据源可配置降级链**
   - 把当前硬编码的回退改为显式可配置降级顺序（按市场类型配置；只启用实际可用源，例如东财主源 → 新浪回退等，不凭空假设未验证源）。
   - 单源连续失败自动切下一个；每次下载在 `data_manifest` 记录**实际命中的数据源**、时间、复权口径；降级源数据必须通过 OHLC/时间/复权校验，不能静默污染历史。
   - 待确认：各市场首批源顺序与失败阈值（超时/连续错误次数）。
   - 验收：模拟主源超时，`data_import.py` 自动切换下一源完成下载，结果/overview/manifest 可查到实际 source；非法/口径不一致的数据被拒绝或明确标记。
 
-**v0.2.3 验收**：三个 skill 过完自由度检查并记录改动；行情抓取在主数据源故障时可配置降级、结果可追溯且数据校验通过。
+**v0.2.3 验收（2026-12-23 ✅）**：三个 skill 过完自由度检查（20–39 行，触发词/默认选择/逃生舱/可编辑提示；research-memory 补充默认优先 `research_record`/`research_query`）；行情抓取按 `config/data_sources.toml` 可配置降级，实际 source 写入 Parquet/overview/manifest，非法/口径不一致数据校验拒绝。
+
+实现：`config/data_sources.toml`、`thesisfolio/datacatalog.py`（`load_source_order`/provider chain/source 标记）、`scripts/data_import.py`（实际 source 落库）；测试 `tests/test_datacatalog.py`、`tests/test_data_import.py`。
 
 ---
 
@@ -147,23 +150,25 @@
 
 目标：把分散的专用写入/检索工具收敛为少数通用原语，组合方式交给模型；不再新增“意图化”专用工具，避免把判断焊死在工具参数里。
 
-- [ ] **0.3.0-01 `record(kind, payload)` 统一写入入口**
+- [x] **0.3.0-01 `record(kind, payload)` 统一写入入口**
   - 将 observation/event/thesis/evidence/decision/run/outcome/link/prediction 等写入收敛为 `record(kind, payload)`；**每种 kind 保留内部 schema 校验/必填约束**（通用对外接口 + 严格内部校验，避免模型写错字段静默丢数据）。
   - 旧 `research.py` 原子命令保留为 CLI 兼容层，不破坏现有脚本和测试。
   - 验收：模型通过一个 `record` 工具完成之前需 6+ 专用写入命令的操作；旧 CLI 命令继续可用且结果一致；非法 payload 返回明确错误。
-- [ ] **0.3.0-02 `query(text, filters)` 统一检索入口**
+- [x] **0.3.0-02 `query(text, filters)` 统一检索入口**
   - 收敛 `search`/`context` 为 `query(text, filters)`；支持 kind/标的/主题/时间/状态过滤；FTS5 为主，暂不引入 embedding；`query` 可返回结构化结果或带 guidance 的 Research Brief（由参数决定，不新增独立工具）。
   - 验收：同一次检索需求，`query` 返回结果与旧 `search`+`context` 组合等价，旧命令仍兼容。
-- [ ] **0.3.0-03 `market` / `web` / `exec` 归类确认（不新建）**
+- [x] **0.3.0-03 `market` / `web` / `exec` 归类确认（不新建）**
   - `market` = `quant_api.py`/本地数据湖（已有）；`web` = pi-web-access / aktools MCP（已有）；`exec` = pi bash + `run_backtest.py` / `verify.py`（已有）。本条只做工具目录归类与 skill 说明，不写新代码。
-- [ ] **0.3.0-04（不做）专用 `get_fundamental` / `explore_chain` / `find_similar_events` / `subscribe`**
+- [x] **0.3.0-04（不做）专用 `get_fundamental` / `explore_chain` / `find_similar_events` / `subscribe`**
   - 不单独实现这些工具；用 `query` + `record` + `web` + `market` 组合，模型自行决定查几轮、怎么串联。
   - **补充**：v0.5.0 候选筛选层仍需要订阅信息，提供极简方式：`record(kind="monitor", payload={...})`（写入 `job` 或 monitor 记录）或本地配置；不引入复杂订阅协议。
-- [ ] **0.3.0-05 原语层与 pi 扩展对齐**
+- [x] **0.3.0-05 原语层与 pi 扩展对齐**
   - pi 扩展新增 `research_record` / `research_query` 薄封装（调用 CLI JSON），旧工具保留兼容；skill 文档给出五原语使用示例。
   - 验收：模型只用 `record` / `query` / `market` / `web` / `exec` 完成“记录观点 → 检索历史 → 回测验证 → 写入结论”闭环，并可通过 `record(kind="monitor")` 登记未来关注项。
 
-**v0.3.0 验收**：模型仅用五个原语完成一次完整研究闭环；无额外专用工具；monitor 登记可用；旧 CLI/扩展工具兼容。
+**v0.3.0 验收（2026-12-23 ✅）**：`record(kind,payload)` 覆盖全部 kind 并做内部校验；`query(text,filters)` 与旧 `search`+`context` 等价并支持过滤/`--brief`；`record(kind="monitor")` 写入 job 表；pi 扩展新增 `research_record`/`research_query`，旧工具/CLI 兼容；45 tests passed。
+
+实现：`thesisfolio/research_store.py`（`record`/`query`/`add_monitor`/`list_monitors`）、`scripts/research.py`（`record`/`query`）、`pi/thesisfolio/extensions/research.ts`；测试 `tests/test_research_v03.py`。
 
 ---
 

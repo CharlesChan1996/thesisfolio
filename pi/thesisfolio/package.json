@@ -1,6 +1,6 @@
 {
   "name": "thesisfolio-tools",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "thesisfolio tools for pi: data lake tools, research memory, watchlist/data/research panels, office skills",
   "type": "module",
   "license": "MIT",

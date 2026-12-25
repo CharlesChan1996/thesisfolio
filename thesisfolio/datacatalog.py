@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from datetime import date, datetime
 from pathlib import Path
@@ -19,6 +20,35 @@ from . import datalake
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE_DIR = datalake.DATA_DIR / "cache"
+DATA_SOURCES_FILE = Path(os.environ.get("THESISFOLIO_DATA_SOURCES", "")).expanduser() if os.environ.get("THESISFOLIO_DATA_SOURCES") else ROOT / "config" / "data_sources.toml"
+
+DEFAULT_SOURCE_ORDER = {
+    "d": {
+        "futures": ["sina"],
+        "stock": ["eastmoney", "sina"],
+        "index": ["eastmoney", "sina"],
+        "etf": ["eastmoney", "sina"],
+    },
+    "minute": {
+        "futures": ["sina"],
+        "stock": ["eastmoney"],
+    },
+}
+
+
+def load_source_order(market: str, interval: str = "d") -> list[str]:
+    """读取按市场配置的数据源降级顺序；缺失时使用默认顺序。"""
+    section = "order" if interval == "d" else "order_minute"
+    default = DEFAULT_SOURCE_ORDER["d" if interval == "d" else "minute"].get(market, [])
+    try:
+        import tomllib
+        data = tomllib.loads(DATA_SOURCES_FILE.read_text(encoding="utf-8"))
+        order = (data.get(section) or {}).get(market)
+        if isinstance(order, list) and order:
+            return [str(x).strip().lower() for x in order if str(x).strip()]
+    except Exception:
+        pass
+    return list(default)
 
 # ---------------- 常用品种/代码静态表（离线可用） ----------------
 FUTURES_FALLBACK = [
@@ -172,7 +202,7 @@ def fetch_futures_daily(symbol: str, start: str | None = None, end: str | None =
     out["symbol"] = sym
     out["interval"] = "d"
     out["market"] = "futures"
-    out["source"] = "akshare"
+    out["source"] = "akshare:sina"
     out["adj"] = ""
     return datalake.normalize(out)
 
@@ -196,7 +226,7 @@ def fetch_futures_minute(symbol: str, period: str = "5", start: str | None = Non
     out["symbol"] = symbol.upper()
     out["interval"] = f"{period}m"
     out["market"] = "futures"
-    out["source"] = "akshare"
+    out["source"] = "akshare:sina"
     out["adj"] = ""
     return datalake.normalize(out)
 
@@ -217,35 +247,48 @@ def _sina_prefix(symbol: str, market: str) -> str:
 def fetch_stock_daily(symbol: str, start: str | None = None, end: str | None = None, adjust: str = "qfq") -> pd.DataFrame:
     import akshare as ak
     s, e = _ymd(start, _default_start()), _ymd(end, _default_end())
-    df = None
-    actual_adjust = "" if adjust in ("", "none") else adjust
-    try:
-        df = ak.stock_zh_a_hist_em(symbol=str(symbol), period="daily", start_date=s, end_date=e, adjust=actual_adjust)
-    except Exception:
-        df = None
-    if df is not None and len(df):
-        out = pd.DataFrame({
-            "datetime": pd.to_datetime(df["日期"]),
-            "open_price": df["开盘"], "high_price": df["最高"], "low_price": df["最低"], "close_price": df["收盘"],
-            "volume": df["成交量"], "turnover": df["成交额"], "open_interest": 0.0,
-        })
-    else:
-        # 回退：新浪全历史（不复权）——元数据必须如实标记为不复权
-        df = ak.stock_zh_a_hist_sina(symbol=_sina_prefix(symbol, "stock"))
-        out = pd.DataFrame({
-            "datetime": pd.to_datetime(df["date"]),
-            "open_price": df["open"], "high_price": df["high"], "low_price": df["low"], "close_price": df["close"],
-            "volume": df["volume"], "turnover": df.get("amount", 0.0), "open_interest": 0.0,
-        })
-        out = out[(out["datetime"] >= pd.Timestamp(s)) & (out["datetime"] <= pd.Timestamp(e))]
-        actual_adjust = ""
-    out["exchange"] = stock_exchange(symbol)
-    out["symbol"] = str(symbol)
-    out["interval"] = "d"
-    out["market"] = "stock"
-    out["source"] = "akshare"
-    out["adj"] = actual_adjust
-    return datalake.normalize(out)
+    requested_adjust = "" if adjust in ("", "none") else adjust
+    last_err: Exception | None = None
+    for provider in load_source_order("stock", "d"):
+        try:
+            if provider == "eastmoney":
+                df = ak.stock_zh_a_hist_em(symbol=str(symbol), period="daily", start_date=s, end_date=e,
+                                           adjust=requested_adjust)
+                if df is None or not len(df):
+                    continue
+                out = pd.DataFrame({
+                    "datetime": pd.to_datetime(df["日期"]),
+                    "open_price": df["开盘"], "high_price": df["最高"], "low_price": df["最低"], "close_price": df["收盘"],
+                    "volume": df["成交量"], "turnover": df["成交额"], "open_interest": 0.0,
+                })
+                actual_adjust = requested_adjust
+            elif provider == "sina":
+                # 新浪全历史不复权——元数据必须如实标记为不复权
+                df = ak.stock_zh_a_hist_sina(symbol=_sina_prefix(symbol, "stock"))
+                if df is None or not len(df):
+                    continue
+                out = pd.DataFrame({
+                    "datetime": pd.to_datetime(df["date"]),
+                    "open_price": df["open"], "high_price": df["high"], "low_price": df["low"], "close_price": df["close"],
+                    "volume": df["volume"], "turnover": df.get("amount", 0.0), "open_interest": 0.0,
+                })
+                out = out[(out["datetime"] >= pd.Timestamp(s)) & (out["datetime"] <= pd.Timestamp(e))]
+                actual_adjust = ""
+            else:
+                continue
+            out["exchange"] = stock_exchange(symbol)
+            out["symbol"] = str(symbol)
+            out["interval"] = "d"
+            out["market"] = "stock"
+            out["source"] = f"akshare:{provider}"
+            out["adj"] = actual_adjust
+            return datalake.normalize(out)
+        except Exception as exc:
+            last_err = exc
+            continue
+    if last_err is not None:
+        raise last_err
+    return _empty()
 
 
 def fetch_stock_minute(symbol: str, period: str = "5", start: str | None = None, end: str | None = None,
@@ -268,7 +311,7 @@ def fetch_stock_minute(symbol: str, period: str = "5", start: str | None = None,
     out["symbol"] = str(symbol)
     out["interval"] = f"{period}m"
     out["market"] = "stock"
-    out["source"] = "akshare"
+    out["source"] = "akshare:eastmoney"
     out["adj"] = adjust
     return datalake.normalize(out)
 
@@ -276,69 +319,93 @@ def fetch_stock_minute(symbol: str, period: str = "5", start: str | None = None,
 def fetch_index_daily(symbol: str, start: str | None = None, end: str | None = None) -> pd.DataFrame:
     import akshare as ak
     s, e = _ymd(start, _default_start()), _ymd(end, _default_end())
-    df = None
-    try:
-        df = ak.index_zh_hist_em(symbol=str(symbol), period="daily", start_date=s, end_date=e)
-    except Exception:
-        df = None
-    if df is not None and len(df):
-        out = pd.DataFrame({
-            "datetime": pd.to_datetime(df["日期"]),
-            "open_price": df["开盘"], "high_price": df["最高"], "low_price": df["最低"], "close_price": df["收盘"],
-            "volume": df["成交量"], "turnover": df["成交额"], "open_interest": 0.0,
-        })
-    else:
-        df = ak.index_zh_daily_sina(symbol=_sina_prefix(symbol, "index"))
-        out = pd.DataFrame({
-            "datetime": pd.to_datetime(df["date"]),
-            "open_price": df["open"], "high_price": df["high"], "low_price": df["low"], "close_price": df["close"],
-            "volume": df["volume"], "turnover": 0.0, "open_interest": 0.0,
-        })
-        out = out[(out["datetime"] >= pd.Timestamp(s)) & (out["datetime"] <= pd.Timestamp(e))]
-    if not len(out):
-        return _empty()
-    out["exchange"] = index_exchange(symbol)
-    out["symbol"] = str(symbol)
-    out["interval"] = "d"
-    out["market"] = "index"
-    out["source"] = "akshare"
-    out["adj"] = ""
-    return datalake.normalize(out)
+    last_err: Exception | None = None
+    for provider in load_source_order("index", "d"):
+        try:
+            if provider == "eastmoney":
+                df = ak.index_zh_hist_em(symbol=str(symbol), period="daily", start_date=s, end_date=e)
+                if df is None or not len(df):
+                    continue
+                out = pd.DataFrame({
+                    "datetime": pd.to_datetime(df["日期"]),
+                    "open_price": df["开盘"], "high_price": df["最高"], "low_price": df["最低"], "close_price": df["收盘"],
+                    "volume": df["成交量"], "turnover": df["成交额"], "open_interest": 0.0,
+                })
+            elif provider == "sina":
+                df = ak.index_zh_daily_sina(symbol=_sina_prefix(symbol, "index"))
+                if df is None or not len(df):
+                    continue
+                out = pd.DataFrame({
+                    "datetime": pd.to_datetime(df["date"]),
+                    "open_price": df["open"], "high_price": df["high"], "low_price": df["low"], "close_price": df["close"],
+                    "volume": df["volume"], "turnover": 0.0, "open_interest": 0.0,
+                })
+                out = out[(out["datetime"] >= pd.Timestamp(s)) & (out["datetime"] <= pd.Timestamp(e))]
+            else:
+                continue
+            if not len(out):
+                continue
+            out["exchange"] = index_exchange(symbol)
+            out["symbol"] = str(symbol)
+            out["interval"] = "d"
+            out["market"] = "index"
+            out["source"] = f"akshare:{provider}"
+            out["adj"] = ""
+            return datalake.normalize(out)
+        except Exception as exc:
+            last_err = exc
+            continue
+    if last_err is not None:
+        raise last_err
+    return _empty()
 
 
 def fetch_etf_daily(symbol: str, start: str | None = None, end: str | None = None, adjust: str = "qfq") -> pd.DataFrame:
     import akshare as ak
     s, e = _ymd(start, _default_start()), _ymd(end, _default_end())
-    df = None
-    actual_adjust = "" if adjust in ("", "none") else adjust
-    try:
-        df = ak.fund_etf_hist_em(symbol=str(symbol), period="daily", start_date=s, end_date=e, adjust=actual_adjust)
-    except Exception:
-        df = None
-    if df is not None and len(df):
-        out = pd.DataFrame({
-            "datetime": pd.to_datetime(df["日期"]),
-            "open_price": df["开盘"], "high_price": df["最高"], "low_price": df["最低"], "close_price": df["收盘"],
-            "volume": df["成交量"], "turnover": df["成交额"], "open_interest": 0.0,
-        })
-    else:
-        df = ak.fund_etf_hist_sina(symbol=_sina_prefix(symbol, "etf"))
-        out = pd.DataFrame({
-            "datetime": pd.to_datetime(df["date"]),
-            "open_price": df["open"], "high_price": df["high"], "low_price": df["low"], "close_price": df["close"],
-            "volume": df["volume"], "turnover": df.get("amount", 0.0), "open_interest": 0.0,
-        })
-        out = out[(out["datetime"] >= pd.Timestamp(s)) & (out["datetime"] <= pd.Timestamp(e))]
-        actual_adjust = ""
-    if not len(out):
-        return _empty()
-    out["exchange"] = "SSE" if str(symbol).startswith("5") else "SZSE"
-    out["symbol"] = str(symbol)
-    out["interval"] = "d"
-    out["market"] = "etf"
-    out["source"] = "akshare"
-    out["adj"] = actual_adjust
-    return datalake.normalize(out)
+    requested_adjust = "" if adjust in ("", "none") else adjust
+    last_err: Exception | None = None
+    for provider in load_source_order("etf", "d"):
+        try:
+            if provider == "eastmoney":
+                df = ak.fund_etf_hist_em(symbol=str(symbol), period="daily", start_date=s, end_date=e,
+                                         adjust=requested_adjust)
+                if df is None or not len(df):
+                    continue
+                out = pd.DataFrame({
+                    "datetime": pd.to_datetime(df["日期"]),
+                    "open_price": df["开盘"], "high_price": df["最高"], "low_price": df["最低"], "close_price": df["收盘"],
+                    "volume": df["成交量"], "turnover": df["成交额"], "open_interest": 0.0,
+                })
+                actual_adjust = requested_adjust
+            elif provider == "sina":
+                df = ak.fund_etf_hist_sina(symbol=_sina_prefix(symbol, "etf"))
+                if df is None or not len(df):
+                    continue
+                out = pd.DataFrame({
+                    "datetime": pd.to_datetime(df["date"]),
+                    "open_price": df["open"], "high_price": df["high"], "low_price": df["low"], "close_price": df["close"],
+                    "volume": df["volume"], "turnover": df.get("amount", 0.0), "open_interest": 0.0,
+                })
+                out = out[(out["datetime"] >= pd.Timestamp(s)) & (out["datetime"] <= pd.Timestamp(e))]
+                actual_adjust = ""
+            else:
+                continue
+            if not len(out):
+                continue
+            out["exchange"] = "SSE" if str(symbol).startswith("5") else "SZSE"
+            out["symbol"] = str(symbol)
+            out["interval"] = "d"
+            out["market"] = "etf"
+            out["source"] = f"akshare:{provider}"
+            out["adj"] = actual_adjust
+            return datalake.normalize(out)
+        except Exception as exc:
+            last_err = exc
+            continue
+    if last_err is not None:
+        raise last_err
+    return _empty()
 
 
 # ---------------- 实时行情（自选股用，多源回退） ----------------

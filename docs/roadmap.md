@@ -10,8 +10,8 @@
 | **v0.2.0** ✅ | 研究信息分类与索引核心（SQLite-first） | `research.db` schema v1、事件/转载去重、观点/证据/预测版本化、Context Builder、会话沉淀、`/research` 面板 | 第二次相关问题自动召回旧 thesis/event/evidence；7 条转载归并 1 个 event |
 | **v0.2.1** ✅ | 研究实验与假设分支（轻结构、模型自主） | 可选父子 thesis、`run` 审计记录（自由 spec）、`experiment_*`、`--record-experiment`、`research-method` skill | 模型自主拆题/设计实验并可检索比较；无强制模板/固定步骤 |
 | **v0.2.2** ✅ | 判断验证、决策记录与校准（轻结构） | `verify.py` 无前视确定性结算、自由 decision、可选 opportunity、`stats`、`research-review` skill、schema v2 | 预测可无前视结算；自由决策记录；模型按需生成复盘 |
-| **v0.2.3** | 基础加固：Skill 自由度检查与数据源降级 | 三个 research skill 轻量 checklist（触发词/常识/默认选择/逃生舱）；行情源按市场可配置降级链；每次下载记录实际 source 与校验口径 | 三 skill 通过检查；模拟主源超时自动降级并可在 manifest 追溯实际 source |
-| **v0.3.0** | 通用原语工具层 | `record(kind, payload)`（内部按 kind 校验）、`query(text, filters)`；`market`/`web`/`exec` 归类；`record(kind="monitor")` 订阅入口；pi 扩展薄封装；旧 CLI 兼容 | 仅用五原语完成“记录观点→检索历史→回测/验证→写入结论”；monitor 可登记；旧命令仍可用 |
+| **v0.2.3** ✅ | 基础加固：Skill 自由度检查与数据源降级 | 三个 research skill 轻量 checklist（触发词/常识/默认选择/逃生舱）；行情源按市场可配置降级链；每次下载记录实际 source 与校验口径 | 三 skill 通过检查；模拟主源超时自动降级并可在 manifest 追溯实际 source |
+| **v0.3.0** ✅ | 通用原语工具层 | `record(kind, payload)`（内部按 kind 校验）、`query(text, filters)`；`market`/`web`/`exec` 归类；`record(kind="monitor")` 订阅入口；pi 扩展薄封装；旧 CLI 兼容 | 仅用五原语完成“记录观点→检索历史→回测/验证→写入结论”；monitor 可登记；旧命令仍可用 |
 | **v0.4.0** | 一页式工作台 UI（先复用 pi-web claim-ui） | 顶部行情 glance（compact chips/表 + sparkline）；中部统一 query 时间线流；底部输入框触发 record/对话；panel 内 K 线图；自选 >8 项分屏/横向卡片；新闻/研究动态卡片流；`scripts/ui_data.py`；MCP Apps 仅做兼容性评估（默认继续 claim-ui） | 打开 panel 即见行情 glance + 时间线 + 输入框；可打开 K 线图；自选 >8 项无溢出；新 observation 可刷新；不 fork pi-web、不引入第二套 SPA |
 | **【验证检查点】** | 流程节点（非版本号） | v0.4.0 后用至少一个完整季度真实使用；看 `stats`/`verify.py` 的真实命中率与校准；建议 ≥20 条已结算预测、跨 ≥3 品种/主题 | 未满足初步证据不进入 v0.5.0；期间只修 bug/UI/数据质量 |
 | **v0.5.0** | 持续追踪（规则筛选候选 + 模型判断两层） | 筛选层（代码）：`channels.tsv`/AKShare/价格指标阈值、URL/哈希去重、冷却/安静时段、极简 `series/events` 数据入口；判断层（模型）：定时新会话、读候选 + `query` 历史上下文、写回 `research.db`；只做收件箱（不做多通道推送）；工作台可见 + `session_start` 提醒 | 关闭工作台后筛选层运行；同一事件只生成 1 条去重候选；跨多日演化正确追加同一 event；收件箱可追溯且有提醒 |

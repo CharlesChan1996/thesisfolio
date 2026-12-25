@@ -1,0 +1,11 @@
+# 行情数据源降级顺序（按市场；只启用已实现且验证过的源）
+# 支持: eastmoney / sina
+[order]
+futures = ["sina"]
+stock = ["eastmoney", "sina"]
+index = ["eastmoney", "sina"]
+etf = ["eastmoney", "sina"]
+
+[order_minute]
+futures = ["sina"]
+stock = ["eastmoney"]

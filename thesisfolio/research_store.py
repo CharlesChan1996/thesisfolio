@@ -1044,6 +1044,208 @@ class ResearchStore:
             "FROM outcome o JOIN prediction p ON p.id=o.prediction_id ORDER BY o.settled_at DESC LIMIT ?", (limit,))
         return rows
 
+    # ---------------- v0.3.0 通用原语 record / query / monitor ----------------
+    @staticmethod
+    def _decode_job(row: dict) -> dict:
+        out = dict(row)
+        if "payload_json" in out:
+            out["payload"] = ResearchStore._maybe_json(out.get("payload_json"))
+        return out
+
+    def add_monitor(self, payload: dict) -> dict:
+        if not isinstance(payload, dict) or not payload:
+            raise ValueError("monitor payload 需要是非空 JSON 对象")
+        if not any(k in payload for k in ("name", "title", "symbols", "symbol", "keywords", "thresholds", "topics", "topic")):
+            raise ValueError("monitor 至少需要 name/title/symbol(s)/keywords/thresholds/topics 之一")
+        now = now_iso()
+        jid = self._next_id("MON", "job")
+        row = dict(id=jid, kind="monitor", due_at=normalize_dt(payload.get("next_run_at") or payload.get("due_at")),
+                   status=str(payload.get("status") or "active"), payload_json=self._dumps(payload),
+                   attempts=0, last_error=None, created_at=now, updated_at=now)
+        self.conn.execute(
+            "INSERT INTO job(id,kind,due_at,status,payload_json,attempts,last_error,created_at,updated_at) "
+            "VALUES(:id,:kind,:due_at,:status,:payload_json,:attempts,:last_error,:created_at,:updated_at)", row)
+        self.conn.commit()
+        return self._decode_job(row)
+
+    def list_monitors(self, status: str | None = None, limit: int = 200) -> list[dict]:
+        if status:
+            rows = self._rows("SELECT * FROM job WHERE kind='monitor' AND status=? ORDER BY updated_at DESC LIMIT ?",
+                              (status, limit))
+        else:
+            rows = self._rows("SELECT * FROM job WHERE kind='monitor' ORDER BY updated_at DESC LIMIT ?", (limit,))
+        return [self._decode_job(r) for r in rows]
+
+    def record(self, kind: str, payload: Any) -> dict:
+        """统一写入原语：按 kind 分发到现有业务方法，并对每种 kind 做内部 schema/必填校验。"""
+        kind = str(kind or "").strip().lower()
+        if isinstance(payload, str):
+            try:
+                payload = json.loads(payload)
+            except json.JSONDecodeError as e:
+                raise ValueError(f"payload 不是合法 JSON：{e}")
+        if not isinstance(payload, dict):
+            raise ValueError("record payload 必须是 JSON 对象")
+        p = dict(payload)
+        if kind in ("observation", "obs", "ingest"):
+            return self.ingest_observation(
+                title=p.get("title", ""), content=p.get("content", ""), kind=p.get("kind", "auto"),
+                source=p.get("source"), url=p.get("url"), occurred_at=p.get("occurred_at"),
+                published_at=p.get("published_at"), first_seen_at=p.get("first_seen_at"),
+                tradable_at=p.get("tradable_at"), metadata=p.get("metadata"),
+                event_id=p.get("event_id"), event_title=p.get("event_title"),
+                event_status=p.get("event_status", "reported"))
+        if kind == "event":
+            if not p.get("title"):
+                raise ValueError("record(event) 需要 title")
+            ev = self._find_or_create_event(
+                p["title"], event_status=p.get("status", "reported"),
+                occurred_at=p.get("occurred_at"), source_observation_id=p.get("source_observation_id"))
+            if p.get("summary"):
+                ev = self.update_event(ev["id"], p.get("status", ev.get("status", "reported")),
+                                       summary=p.get("summary"), reason=p.get("reason"))
+            self.conn.commit()
+            return self._one("SELECT * FROM event WHERE id=?", (ev["id"],)) or {}
+        if kind in ("event_update", "event_status"):
+            if not p.get("id") and not p.get("event_id"):
+                raise ValueError("record(event_update) 需要 id/event_id")
+            ev = self.update_event(p.get("id") or p.get("event_id"), p.get("status", "revised"),
+                                   summary=p.get("summary"), reason=p.get("reason"),
+                                   source_observation_id=p.get("source_observation_id"))
+            return ev
+        if kind in ("thesis", "thesis_create"):
+            required = ("title", "falsify_if")
+            missing = [k for k in required if not p.get(k)]
+            if missing:
+                raise ValueError(f"record(thesis) 缺少必填字段：{missing}")
+            return self.create_thesis(
+                p["title"], falsify_if=p["falsify_if"], symbol=p.get("symbol"), topic=p.get("topic"),
+                direction=p.get("direction"), confidence=p.get("confidence"), horizon=p.get("horizon"),
+                reverse_if=p.get("reverse_if"), next_review_at=p.get("next_review_at"),
+                question=p.get("question"), parent_id=p.get("parent_id"))
+        if kind in ("thesis_revise", "thesis_update"):
+            tid = p.get("id") or p.get("thesis_id")
+            if not tid:
+                raise ValueError("record(thesis_revise) 需要 id/thesis_id")
+            reason = p.get("reason")
+            if not reason:
+                raise ValueError("record(thesis_revise) 需要 reason")
+            changes = {k: v for k, v in p.items()
+                       if k in {"title", "question", "parent_id", "symbol", "topic", "direction", "confidence",
+                                "horizon", "falsify_if", "reverse_if", "next_review_at", "status"} and v is not None}
+            return self.revise_thesis(tid, reason=reason, **changes)
+        if kind in ("evidence", "evidence_add"):
+            if not p.get("title") or not p.get("stance"):
+                raise ValueError("record(evidence) 需要 title、stance")
+            return self.add_evidence(
+                p.get("thesis_id") or p.get("thesis"), p["stance"], p["title"], url=p.get("url"),
+                excerpt=p.get("excerpt"), content=p.get("content"), raw_path=p.get("raw_path"),
+                event_id=p.get("event_id"), published_at=p.get("published_at"))
+        if kind in ("prediction", "prediction_add"):
+            if not p.get("symbol") or not p.get("direction") or not p.get("expiry"):
+                raise ValueError("record(prediction) 需要 symbol、direction、expiry")
+            return self.add_prediction(
+                p.get("thesis_id") or p.get("thesis"), symbol=p["symbol"], direction=p["direction"],
+                expiry=p["expiry"], target_low=p.get("target_low"), target_high=p.get("target_high"),
+                baseline_price=p.get("baseline_price"), baseline_at=p.get("baseline_at"),
+                interval=p.get("interval", "d"), settlement_rule=p.get("settlement_rule"))
+        if kind in ("decision", "decision_add"):
+            return self.add_decision(
+                choice=p.get("choice"), thesis_id=p.get("thesis_id") or p.get("thesis"),
+                opportunity_id=p.get("opportunity_id") or p.get("opportunity"),
+                role=p.get("role"), stage=p.get("stage"), actor=p.get("actor"),
+                reason=p.get("reason"), decided_at=p.get("decided_at"))
+        if kind in ("run", "experiment", "experiment_add"):
+            if not p.get("name"):
+                raise ValueError("record(run/experiment) 需要 name")
+            return self.create_experiment(
+                p["name"], thesis_id=p.get("thesis_id") or p.get("thesis"), goal=p.get("goal"),
+                variant=p.get("variant"), spec=p.get("spec", p.get("spec_json")),
+                status=p.get("status", "pending"), command=p.get("command"),
+                config_path=p.get("config_path"), data_manifest=p.get("data_manifest"),
+                data_fingerprint=p.get("data_fingerprint"), result=p.get("result", p.get("result_json")),
+                artifact_path=p.get("artifact_path"))
+        if kind in ("experiment_update", "run_update"):
+            rid = p.get("id") or p.get("run_id")
+            if not rid:
+                raise ValueError("record(experiment_update) 需要 id")
+            changes = {k: v for k, v in p.items() if k != "id" and v is not None}
+            return self.update_experiment(rid, **changes)
+        if kind == "outcome":
+            if not p.get("prediction_id"):
+                raise ValueError("record(outcome) 需要 prediction_id")
+            return self.record_outcome(
+                p["prediction_id"], settled_at=p.get("settled_at"), price=p.get("price"),
+                change_pct=p.get("change_pct"), direction_hit=p.get("direction_hit"),
+                max_adverse=p.get("max_adverse"), note=p.get("note"))
+        if kind in ("opportunity", "opportunity_add"):
+            if not p.get("title"):
+                raise ValueError("record(opportunity) 需要 title")
+            return self.add_opportunity(
+                p["title"], symbol=p.get("symbol"), thesis_id=p.get("thesis_id") or p.get("thesis"),
+                status=p.get("status", "open"), note=p.get("note"), meta=p.get("meta"))
+        if kind == "link":
+            for k in ("from_type", "from_id", "to_type", "to_id", "relation"):
+                if not p.get(k):
+                    raise ValueError(f"record(link) 缺少 {k}")
+            self.add_link(p["from_type"], p["from_id"], p["to_type"], p["to_id"], p["relation"], note=p.get("note"))
+            self.conn.commit()
+            return {"from_type": p["from_type"], "from_id": p["from_id"], "to_type": p["to_type"],
+                    "to_id": p["to_id"], "relation": p["relation"], "note": p.get("note")}
+        if kind in ("monitor", "subscribe"):
+            return self.add_monitor(p)
+        raise ValueError(f"不支持的 record kind：{kind}；可用：observation/event/event_update/thesis/thesis_revise/"
+                         "evidence/prediction/decision/run/experiment/experiment_update/outcome/opportunity/link/monitor")
+
+    def query(self, text: str | None = None, *, kinds: list[str] | str | None = None,
+              symbol: str | None = None, topic: str | None = None, status: str | None = None,
+              start: Any = None, end: Any = None, limit: int = 50, brief: bool = False) -> dict:
+        """统一检索原语：search 模式或 brief 模式（等价于旧 search / context）。"""
+        text = (text or "").strip()
+        if isinstance(kinds, str):
+            kinds = [k.strip().lower() for k in kinds.replace("，", ",").split(",") if k.strip()]
+        if brief:
+            ctx = self.build_context(text, symbol=symbol, topic=topic, limit=limit)
+            return {"mode": "brief", **ctx}
+        results = self.search(text, kinds=kinds, symbol=symbol, topic=topic, limit=max(limit * 3, limit) if (status or start or end) else limit)
+        if status or start or end:
+            start_n = normalize_dt(start) if start else None
+            end_n = normalize_dt(end) if end else None
+            filtered = []
+            for r in results:
+                rec = self._filter_record(r["kind"], r["id"])
+                if not rec:
+                    continue
+                if status and str(rec.get("status") or "") != status:
+                    continue
+                ts = self._filter_ts(r["kind"], rec)
+                if start_n and (not ts or ts < start_n):
+                    continue
+                if end_n and (not ts or ts > end_n):
+                    continue
+                filtered.append(r)
+            results = filtered[:limit]
+        return {"mode": "search", "query": text, "count": len(results), "results": results[:limit]}
+
+    def _filter_record(self, kind: str, ref_id: str) -> dict | None:
+        table = {"observation": "observation", "event": "event", "thesis": "thesis",
+                 "evidence": "evidence", "run": "run", "decision": "decision",
+                 "opportunity": "opportunity"}.get(kind)
+        if not table:
+            return None
+        return self._one(f"SELECT * FROM {table} WHERE id=?", (ref_id,))
+
+    @staticmethod
+    def _filter_ts(kind: str, rec: dict) -> str | None:
+        for col in ("published_at", "decided_at", "first_seen_at", "updated_at", "created_at", "fetched_at"):
+            val = rec.get(col)
+            if val:
+                try:
+                    return normalize_dt(val)
+                except Exception:
+                    return str(val)
+        return None
+
     def stats(self) -> dict:
         """原始统计（不做固定分桶/固定门槛）：命中率、样本量、按标的/主题/信心分组、最近结果。"""
         preds = self._rows(
@@ -1105,7 +1307,7 @@ class ResearchStore:
                      exact: str | None = None) -> list[dict]:
         terms = _tokens(query) or [query]
         exact = exact or query
-        kinds = kinds or ["observation", "event", "thesis", "evidence"]
+        kinds = kinds or ["observation", "event", "thesis", "evidence", "run", "decision", "opportunity"]
         results: list[dict] = []
         def add(kind, rows, title_col="title", body_col="content"):
             for r in rows:
@@ -1132,6 +1334,23 @@ class ResearchStore:
             args = []
             for lt in like_terms: args += [lt, lt, lt]
             add("evidence", self._rows(f"SELECT * FROM evidence WHERE {cond} ORDER BY created_at DESC LIMIT ?", tuple(args) + (limit,)))
+        if "run" in kinds:
+            cond = " AND ".join(["(name LIKE ? OR goal LIKE ? OR spec_json LIKE ? OR result_json LIKE ?)" for _ in like_terms])
+            args = []
+            for lt in like_terms: args += [lt, lt, lt, lt]
+            add("run", self._rows(f"SELECT * FROM run WHERE {cond} ORDER BY created_at DESC LIMIT ?", tuple(args) + (limit,)), title_col="name", body_col="goal")
+        if "decision" in kinds:
+            cond = " AND ".join(["(choice LIKE ? OR reason LIKE ? OR role LIKE ? OR actor LIKE ?)" for _ in like_terms])
+            args = []
+            for lt in like_terms: args += [lt, lt, lt, lt]
+            for r in self._rows(f"SELECT * FROM decision WHERE {cond} ORDER BY decided_at DESC LIMIT ?", tuple(args) + (limit,)):
+                results.append({"kind": "decision", "id": r["id"], "title": str(r.get("choice") or r.get("role") or ""),
+                                "snippet": str(r.get("reason") or "")[:240]})
+        if "opportunity" in kinds:
+            cond = " AND ".join(["(title LIKE ? OR note LIKE ? OR symbol LIKE ?)" for _ in like_terms])
+            args = []
+            for lt in like_terms: args += [lt, lt, lt]
+            add("opportunity", self._rows(f"SELECT * FROM opportunity WHERE {cond} ORDER BY updated_at DESC LIMIT ?", tuple(args) + (limit,)))
         return results[:limit]
 
     def search(self, query: str, *, kinds: list[str] | None = None, symbol: str | None = None,
@@ -1140,6 +1359,12 @@ class ResearchStore:
         results: list[dict] = []
         if query and len(query) >= 3:
             results = self._fts(query, kinds, limit)
+            extra_kinds = [k for k in (kinds or ["run", "decision", "opportunity"]) if k in ("run", "decision", "opportunity")]
+            if extra_kinds:
+                seen = {(r["kind"], r["id"]) for r in results}
+                for r in self._like_search(query, extra_kinds, limit):
+                    if (r["kind"], r["id"]) not in seen:
+                        results.append(r)
         if not results and query:
             results = self._like_search(query, kinds, limit)
         # 结构化过滤补充

@@ -83,3 +83,16 @@ def test_import_adjusted_replaces_instead_of_merging(lake, monkeypatch):
     out = datalake.query_bars(symbol="600519", interval="d")
     assert len(out) == 2
     assert list(out["close_price"]) == [10.0, 10.8]
+
+
+def test_import_records_actual_source_from_fetch(lake, monkeypatch):
+    def fake_fetch(market, symbol, interval, start, end, adjust):
+        return pd.DataFrame([
+            dict(datetime="2024-01-02", open_price=10, high_price=11, low_price=9, close_price=10.5, volume=100),
+        ]).assign(adj="", source="akshare:sina")
+    monkeypatch.setattr(data_import, "fetch", fake_fetch)
+    res = data_import.do_import("stock", ["600519"], interval="d", adjust="qfq", log=lambda *_: None)
+    assert res and res[0]["ok"] is True
+    assert datalake.load_overview()[0]["source"] == "akshare:sina"
+    out = datalake.query_bars(symbol="600519", interval="d")
+    assert out["source"].iloc[0] == "akshare:sina"

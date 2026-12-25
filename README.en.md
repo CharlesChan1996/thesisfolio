@@ -4,7 +4,7 @@
 > Data lake · Backtesting · AI research workbench — Chinese futures / A-shares / indices / ETFs; free AKShare data; Parquet storage.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-![Version](https://img.shields.io/badge/version-0.2.2-blue)
+![Version](https://img.shields.io/badge/version-0.3.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey)
 
 🌐 Project site: <https://charleschan1996.github.io/thesisfolio/en/> · 中文: [README.md](README.md) · AI index: [llms.txt](llms.txt)
@@ -17,9 +17,9 @@ The long-term goal: make the trader's *research judgment* — theses, evidence, 
 
 **Keywords**: AI investment research workbench, quantitative backtesting framework, Chinese futures data, A-share market data, AKShare, Parquet data lake, DuckDB, vn.py (VeighNa), pi coding agent, pi-web, local AI assistant, research memory, open-source quant platform.
 
-## Five capabilities (status in v0.2.2)
+## Five capabilities (status in v0.3.0)
 
-| # | Capability | v0.2.2 | Target release |
+| # | Capability | v0.3.0 | Target release |
 |---|---|---|---|
 | 1 | Remember what you're thinking | ✅ v0.2.0 information classification/index core: SQLite research DB + event/thesis/evidence/prediction + cross-session context | v0.2.1+ experiments/decisions/verification |
 | 2 | Continuously observe the market | manual/one-click data update, real-time quotes, public news-source table | v0.5.0 candidate filter + model judgment + inbox (with minimal series/events entry) |
@@ -126,8 +126,8 @@ tests/            unit tests
 - **v0.2.0** ✅ — research information classification/index core (SQLite-first): `research.db` schema v1, event/reprint dedupe, versioned theses/evidence/predictions, Context Builder, session distillation, `/research` panel.
 - **v0.2.1** ✅ — research experiments and hypothesis branches (light structure, model-led): optional parent/child theses, `run` audit records (free spec), `experiment_*`, `run_backtest.py --record-experiment`, `research-method` skill.
 - **v0.2.2** ✅ — verification, free-form decisions and calibration (light structure): deterministic no-lookahead `verify.py`, free decisions, optional opportunity, `stats`, `research-review` skill, schema v2.
-- **v0.2.3** — foundation hardening: research skill freedom checklist (triggers/common knowledge/default choice/escape hatch) and configurable market-data fallback chain (actual source recorded and validated).
-- **v0.3.0** — universal primitives: `record(kind,payload)` with per-kind validation, `query(text,filters)`, `market`/`web`/`exec` taxonomy, `record(kind="monitor")` subscription entry, backwards-compatible CLI.
+- **v0.2.3** ✅ — foundation hardening: research skill freedom checklist (triggers/common knowledge/default choice/escape hatch) and configurable market-data fallback chain (actual source recorded and validated).
+- **v0.3.0** ✅ — universal primitives: `record(kind,payload)` with per-kind validation, `query(text,filters)`, `market`/`web`/`exec` taxonomy, `record(kind="monitor")` subscription entry, backwards-compatible CLI.
 - **v0.4.0** — one-page workbench UI (pi-web `claim-ui` first): top market glance (watchlist/key symbols + sparkline + red-up-green-down), middle unified query timeline, bottom input to trigger record/chat; panel K-line; watchlist >8 split/scroll cards; news/research dynamic cards; `scripts/ui_data.py`; MCP Apps evaluation only (no hard switch). Design: [docs/UI_DESIGN.md](docs/UI_DESIGN.md).
 - **Validation checkpoint** — use v0.2.3–v0.4.0 for at least a full quarter; review real hit rate/calibration via `stats`/`verify.py` (suggest ≥20 settled predictions across ≥3 symbols/themes); do not start v0.5.0 without preliminary evidence.
 - **v0.5.0** — continuous tracking (candidate filter + model judgment): filter layer (channels.tsv/thresholds/dedupe/cooldown + minimal series/events), judgment layer (scheduled fresh session reads candidates + `query` history, writes `research.db`), inbox only (no multi-channel push); visible workbench + `session_start` reminder; no scenario templates.

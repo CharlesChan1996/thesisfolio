@@ -4,7 +4,7 @@
 > 数据湖 · 回测 · AI 研究工作台 — 期货 / A股 / 指数 / ETF，AKShare 免 Key，Parquet 存储。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-![Version](https://img.shields.io/badge/version-0.2.2-blue)
+![Version](https://img.shields.io/badge/version-0.3.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey)
 
 🌐 项目主页（含中文/English 介绍与 FAQ）：<https://charleschan1996.github.io/thesisfolio/> ·
@@ -58,7 +58,7 @@ thesisfolio 想做的，是让这套「判断资产」也能像策略和行情�
 
 ### 这个系统的五件事
 
-| # | 目标 | 现状（v0.2.2） | 目标版本 |
+| # | 目标 | 现状（v0.3.0） | 目标版本 |
 |---|---|---|---|
 | 1 | **记住你在想什么** | ✅ v0.2.0 信息分类与索引核心：SQLite 研究库 + 事件/观点/证据/预测 + 跨会话 context | v0.2.1 起扩展实验/决策/验证 |
 | 2 | **持续观察市场发生了什么** | 手动/一键更新行情 + 实时报价 + 公开新闻源表 | v0.5.0 候选筛选层 + 模型判断层 + 收件箱（含极简 series/events 入口） |
@@ -89,6 +89,14 @@ thesisfolio 想做的，是让这套「判断资产」也能像策略和行情�
 - **原始统计与复盘**：`research.py stats`（命中率/样本量/按标的、方向、主题、信心分组/最近 outcome）；可编辑 `research-review` skill 由模型按需生成复盘，结果接入 `thesis_show`/`context`。
 - **可编辑研究提示**：新增 `research-method`、`research-review` skill；流程/角色/模板不硬编码，模型能力升级只需改 skill。
 - **数据迁移**：`research.db` schema v2 自动迁移（兼容 v0.2.0 数据库）。
+
+## v0.2.3 / v0.3.0 新增：基础加固与通用原语
+
+- **数据源可配置降级**：`config/data_sources.toml` 按市场/周期配置顺序（默认 东财→新浪等实际实现源）；下载记录实际 provider（`akshare:eastmoney` / `akshare:sina`）到 Parquet / `_overview.json` / manifest；降级校验 OHLC/时间/复权，全失败报错。
+- **Skill 自由度检查**：`research-memory` / `research-method` / `research-review` 保持短小可编辑；默认优先 `record`/`query`，旧工具作为兼容/细粒度逃生舱。
+- **通用原语**：`record(kind, payload)` 统一写入（observation/thesis/evidence/prediction/decision/run/experiment/outcome/opportunity/link/event/monitor；内部按 kind 校验）；`query(text, filters)` 统一检索（kind/symbol/topic/status/start/end/`--brief`）；旧 CLI/工具保留兼容。
+- **订阅入口**：`record(kind="monitor", payload={...})` 写入 job 表（`MON-xxxx`），供后续持续追踪使用。
+- **pi 扩展**：新增 `research_record` / `research_query` 工具。
 
 ## v0.1.2 已具备的能力
 
@@ -235,8 +243,8 @@ python scripts/data_wizard.py        # 图形数据导入向导（需 tkinter）
 - **v0.2.0** ✅ — 研究信息分类与索引核心（SQLite-first）：`research.db` schema v1、事件/转载去重、观点/证据/预测版本化、Context Builder、会话沉淀、`/research` 面板。
 - **v0.2.1** ✅ — 研究实验与假设分支（轻结构、模型自主）：可选父子 thesis、`run` 审计记录（自由 spec）、`experiment_*`、`run_backtest.py --record-experiment`、`research-method` skill。
 - **v0.2.2** ✅ — 判断验证、决策记录与校准（轻结构）：`verify.py` 无前视确定性结算、自由 decision、可选 opportunity、`stats`、`research-review` skill、schema v2。
-- **v0.2.3** — 基础加固：Skill 自由度检查（触发词/常识/默认选择/逃生舱，轻量 checklist）与行情数据源可配置降级链（记录实际 source、校验口径）。
-- **v0.3.0** — 通用原语工具层：`record(kind,payload)`（内部按 kind 校验）、`query(text,filters)`；`market`/`web`/`exec` 归类；`record(kind="monitor")` 订阅入口；旧 CLI 兼容。
+- **v0.2.3** ✅ — 基础加固：Skill 自由度检查（触发词/常识/默认选择/逃生舱，轻量 checklist）与行情数据源可配置降级链（记录实际 source、校验口径）。
+- **v0.3.0** ✅ — 通用原语工具层：`record(kind,payload)`（内部按 kind 校验）、`query(text,filters)`；`market`/`web`/`exec` 归类；`record(kind="monitor")` 订阅入口；旧 CLI 兼容。
 - **v0.4.0** — 一页式工作台 UI（先复用 pi-web `claim-ui`）：顶部行情 glance（自选/重点 + sparkline + 红涨绿跌）、中部统一 query 时间线流、底部输入框触发 record/对话；panel 内 K 线图；自选 >8 项分屏/横向卡片；新闻/研究动态卡片流；`scripts/ui_data.py`；MCP Apps 仅评估不硬依赖。设计见 [docs/UI_DESIGN.md](docs/UI_DESIGN.md)。
 - **【验证检查点】** — v0.4.0 后用至少一个完整季度真实使用，看 `stats`/`verify.py` 的真实命中率/校准与复盘使用；建议 ≥20 条已结算预测、跨 ≥3 品种/主题；未满足不启动 v0.5.0。
 - **v0.5.0** — 持续追踪（规则筛选候选 + 模型判断两层）：筛选层（channels.tsv/阈值/去重/冷却 + 极简 series/events）、判断层（定时新会话读候选+历史上下文写回 `research.db`）、只做收件箱（不做多通道推送）；工作台可见 + `session_start` 提醒；取消场景模板。
@@ -301,7 +309,7 @@ A: 数据来自 AKShare 及其公开数据源（东财、新浪等），版权�
 > Data lake · Backtesting · AI research workbench — Chinese futures / A-shares / indices / ETFs; free AKShare data; Parquet storage.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-![Version](https://img.shields.io/badge/version-0.2.2-blue)
+![Version](https://img.shields.io/badge/version-0.3.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey)
 
 🌐 Project site: <https://charleschan1996.github.io/thesisfolio/en/> · 中文: [README.md](README.md) · AI index: [llms.txt](llms.txt)
@@ -314,9 +322,9 @@ The long-term goal: make the trader's *research judgment* — theses, evidence, 
 
 **Keywords**: AI investment research workbench, quantitative backtesting framework, Chinese futures data, A-share market data, AKShare, Parquet data lake, DuckDB, vn.py (VeighNa), pi coding agent, pi-web, local AI assistant, research memory, open-source quant platform.
 
-## Five capabilities (status in v0.2.2)
+## Five capabilities (status in v0.3.0)
 
-| # | Capability | v0.2.2 | Target release |
+| # | Capability | v0.3.0 | Target release |
 |---|---|---|---|
 | 1 | Remember what you're thinking | ✅ v0.2.0 information classification/index core: SQLite research DB + event/thesis/evidence/prediction + cross-session context | v0.2.1+ experiments/decisions/verification |
 | 2 | Continuously observe the market | manual/one-click data update, real-time quotes, public news-source table | v0.5.0 candidate filter + model judgment + inbox (with minimal series/events entry) |
@@ -423,8 +431,8 @@ tests/            unit tests
 - **v0.2.0** ✅ — research information classification/index core (SQLite-first): `research.db` schema v1, event/reprint dedupe, versioned theses/evidence/predictions, Context Builder, session distillation, `/research` panel.
 - **v0.2.1** ✅ — research experiments and hypothesis branches (light structure, model-led): optional parent/child theses, `run` audit records (free spec), `experiment_*`, `run_backtest.py --record-experiment`, `research-method` skill.
 - **v0.2.2** ✅ — verification, free-form decisions and calibration (light structure): deterministic no-lookahead `verify.py`, free decisions, optional opportunity, `stats`, `research-review` skill, schema v2.
-- **v0.2.3** — foundation hardening: research skill freedom checklist (triggers/common knowledge/default choice/escape hatch) and configurable market-data fallback chain (actual source recorded and validated).
-- **v0.3.0** — universal primitives: `record(kind,payload)` with per-kind validation, `query(text,filters)`, `market`/`web`/`exec` taxonomy, `record(kind="monitor")` subscription entry, backwards-compatible CLI.
+- **v0.2.3** ✅ — foundation hardening: research skill freedom checklist (triggers/common knowledge/default choice/escape hatch) and configurable market-data fallback chain (actual source recorded and validated).
+- **v0.3.0** ✅ — universal primitives: `record(kind,payload)` with per-kind validation, `query(text,filters)`, `market`/`web`/`exec` taxonomy, `record(kind="monitor")` subscription entry, backwards-compatible CLI.
 - **v0.4.0** — one-page workbench UI (pi-web `claim-ui` first): top market glance (watchlist/key symbols + sparkline + red-up-green-down), middle unified query timeline, bottom input to trigger record/chat; panel K-line; watchlist >8 split/scroll cards; news/research dynamic cards; `scripts/ui_data.py`; MCP Apps evaluation only (no hard switch). Design: [docs/UI_DESIGN.md](docs/UI_DESIGN.md).
 - **Validation checkpoint** — use v0.2.3–v0.4.0 for at least a full quarter; review real hit rate/calibration via `stats`/`verify.py` (suggest ≥20 settled predictions across ≥3 symbols/themes); do not start v0.5.0 without preliminary evidence.
 - **v0.5.0** — continuous tracking (candidate filter + model judgment): filter layer (channels.tsv/thresholds/dedupe/cooldown + minimal series/events), judgment layer (scheduled fresh session reads candidates + `query` history, writes `research.db`), inbox only (no multi-channel push); visible workbench + `session_start` reminder; no scenario templates.
@@ -463,12 +471,13 @@ Research and education only — not investment advice; no live trading. Market d
 | AKShare 数据源适配 | `thesisfolio/datacatalog.py` |
 | Parquet 数据湖读写、OHLC 校验、`_overview.json` | `thesisfolio/datalake.py` |
 | 数据需求推断、覆盖检查、manifest | `thesisfolio/dataflow.py` |
+| 数据源降级顺序配置 | `config/data_sources.toml`（`datacatalog.load_source_order`） |
 | 数据根目录（`THESISFOLIO_DATA_DIR`） | `thesisfolio/paths.py` |
 | 回测/配置读取 | `thesisfolio/config.py`、`thesisfolio/backtest.py` |
 | 数据导入、更新、`ensure` | `scripts/data_import.py` |
 | 回测入口、数据预检查、`--ensure-data` | `scripts/run_backtest.py` |
 | AI 查询数据入口（JSON/文本） | `scripts/quant_api.py` |
-| 研究信息分类/索引/事件/观点/证据/预测/实验/决策/统计/context | `thesisfolio/research_store.py`、`scripts/research.py`（`data/research.db` + `research/`） |
+| 研究信息分类/索引/事件/观点/证据/预测/实验/决策/统计/context + 通用原语 `record`/`query`/monitor | `thesisfolio/research_store.py`、`scripts/research.py`（`data/research.db` + `research/`） |
 | 预测到期确定性结算（无前视） | `scripts/verify.py` |
 | pi 工具、面板、skills | `pi/thesisfolio/`（含 `research` 扩展与 `research-memory` skill） |
 | vn.py 只读 Parquet 适配器 | `vnpy_duckdb/` |
@@ -548,11 +557,12 @@ python scripts/check_env.py
 4. 未确认的条目不实现；确认后新增/修改代码必须带测试和验收记录。
 5. 每个版本完成时更新 `CHANGELOG.md`、`docs/roadmap.md`、本文件状态。
 
-## 当前基线：v0.2.2
+## 当前基线：v0.3.0
 
 - v0.1.2：数据湖 + `ensure` 工作流 + vn.py 回测 + pi/pi-web + 行情工具/面板 + AGENTS.md + 统一 thesisfolio 命名。
 - v0.2.0（✅）：研究信息分类与索引核心（SQLite-first）— schema v1、事件/转载去重、观点/证据/预测版本化、Context Builder、会话沉淀、CLI、pi `research` 扩展、`/research` 面板、`research-memory` skill。
-- v0.2.1/v0.2.2（2026-12-23 ✅）：轻结构实验/run 记录、自由 link/父子视图、可编辑 `research-method` skill；确定性 `verify.py` 无前视结算、自由决策记录、可选 opportunity、原始统计、可编辑 `research-review` skill、schema v2 迁移；37 tests passed。
+- v0.2.1/v0.2.2（2026-12-23 ✅）：轻结构实验/run 记录、自由 link/父子视图、可编辑 `research-method` skill；确定性 `verify.py` 无前视结算、自由决策记录、可选 opportunity、原始统计、可编辑 `research-review` skill、schema v2 迁移。
+- v0.2.3/v0.3.0（2026-12-23 ✅）：skill 自由度检查、数据源可配置降级与实际 source 落库；`record(kind,payload)` / `query(text,filters)` 通用原语、monitor 订阅入口、旧 CLI/扩展兼容；45 tests passed。
 
 ---
 
@@ -659,18 +669,20 @@ python scripts/check_env.py
 
 目标：不新增用户功能，先把已有 skill 和数据获取按可维护、可追溯的方式过一遍。设计依据：确定性计算保持低自由度代码；开放式判断用可编辑 skill/提示；数据源失败要可观测、可追溯。
 
-- [ ] **0.2.3-01 三个现有 skill 的自由度检查（轻量 checklist）**
+- [x] **0.2.3-01 三个现有 skill 的自由度检查（轻量 checklist）**
   - 检查 `research-memory` / `research-method` / `research-review`：description/触发词是否清晰；正文是否在讲模型已知道的常识（PDF/SQLite 等）；遇到多种可选做法时是否给出默认选择 + 逃生舱，而不是罗列多个选项让模型纠结；是否把研究流程写死。
   - 正文过长（如超过约 500 行）时拆分引用文件，引用层级不超过一级；**行数只作 lint 提示，不作为硬性质量指标**。
   - 待确认：直接改完在 CHANGELOG 说明，还是每个 skill 写修改前后对比。
   - 验收：三个 skill 通过 checklist；抽查 3 个真实研究场景，模型不再因选项过多反复确认。
-- [ ] **0.2.3-02 行情数据源可配置降级链**
+- [x] **0.2.3-02 行情数据源可配置降级链**
   - 把当前硬编码的回退改为显式可配置降级顺序（按市场类型配置；只启用实际可用源，例如东财主源 → 新浪回退等，不凭空假设未验证源）。
   - 单源连续失败自动切下一个；每次下载在 `data_manifest` 记录**实际命中的数据源**、时间、复权口径；降级源数据必须通过 OHLC/时间/复权校验，不能静默污染历史。
   - 待确认：各市场首批源顺序与失败阈值（超时/连续错误次数）。
   - 验收：模拟主源超时，`data_import.py` 自动切换下一源完成下载，结果/overview/manifest 可查到实际 source；非法/口径不一致的数据被拒绝或明确标记。
 
-**v0.2.3 验收**：三个 skill 过完自由度检查并记录改动；行情抓取在主数据源故障时可配置降级、结果可追溯且数据校验通过。
+**v0.2.3 验收（2026-12-23 ✅）**：三个 skill 过完自由度检查（20–39 行，触发词/默认选择/逃生舱/可编辑提示；research-memory 补充默认优先 `research_record`/`research_query`）；行情抓取按 `config/data_sources.toml` 可配置降级，实际 source 写入 Parquet/overview/manifest，非法/口径不一致数据校验拒绝。
+
+实现：`config/data_sources.toml`、`thesisfolio/datacatalog.py`（`load_source_order`/provider chain/source 标记）、`scripts/data_import.py`（实际 source 落库）；测试 `tests/test_datacatalog.py`、`tests/test_data_import.py`。
 
 ---
 
@@ -678,23 +690,25 @@ python scripts/check_env.py
 
 目标：把分散的专用写入/检索工具收敛为少数通用原语，组合方式交给模型；不再新增“意图化”专用工具，避免把判断焊死在工具参数里。
 
-- [ ] **0.3.0-01 `record(kind, payload)` 统一写入入口**
+- [x] **0.3.0-01 `record(kind, payload)` 统一写入入口**
   - 将 observation/event/thesis/evidence/decision/run/outcome/link/prediction 等写入收敛为 `record(kind, payload)`；**每种 kind 保留内部 schema 校验/必填约束**（通用对外接口 + 严格内部校验，避免模型写错字段静默丢数据）。
   - 旧 `research.py` 原子命令保留为 CLI 兼容层，不破坏现有脚本和测试。
   - 验收：模型通过一个 `record` 工具完成之前需 6+ 专用写入命令的操作；旧 CLI 命令继续可用且结果一致；非法 payload 返回明确错误。
-- [ ] **0.3.0-02 `query(text, filters)` 统一检索入口**
+- [x] **0.3.0-02 `query(text, filters)` 统一检索入口**
   - 收敛 `search`/`context` 为 `query(text, filters)`；支持 kind/标的/主题/时间/状态过滤；FTS5 为主，暂不引入 embedding；`query` 可返回结构化结果或带 guidance 的 Research Brief（由参数决定，不新增独立工具）。
   - 验收：同一次检索需求，`query` 返回结果与旧 `search`+`context` 组合等价，旧命令仍兼容。
-- [ ] **0.3.0-03 `market` / `web` / `exec` 归类确认（不新建）**
+- [x] **0.3.0-03 `market` / `web` / `exec` 归类确认（不新建）**
   - `market` = `quant_api.py`/本地数据湖（已有）；`web` = pi-web-access / aktools MCP（已有）；`exec` = pi bash + `run_backtest.py` / `verify.py`（已有）。本条只做工具目录归类与 skill 说明，不写新代码。
-- [ ] **0.3.0-04（不做）专用 `get_fundamental` / `explore_chain` / `find_similar_events` / `subscribe`**
+- [x] **0.3.0-04（不做）专用 `get_fundamental` / `explore_chain` / `find_similar_events` / `subscribe`**
   - 不单独实现这些工具；用 `query` + `record` + `web` + `market` 组合，模型自行决定查几轮、怎么串联。
   - **补充**：v0.5.0 候选筛选层仍需要订阅信息，提供极简方式：`record(kind="monitor", payload={...})`（写入 `job` 或 monitor 记录）或本地配置；不引入复杂订阅协议。
-- [ ] **0.3.0-05 原语层与 pi 扩展对齐**
+- [x] **0.3.0-05 原语层与 pi 扩展对齐**
   - pi 扩展新增 `research_record` / `research_query` 薄封装（调用 CLI JSON），旧工具保留兼容；skill 文档给出五原语使用示例。
   - 验收：模型只用 `record` / `query` / `market` / `web` / `exec` 完成“记录观点 → 检索历史 → 回测验证 → 写入结论”闭环，并可通过 `record(kind="monitor")` 登记未来关注项。
 
-**v0.3.0 验收**：模型仅用五个原语完成一次完整研究闭环；无额外专用工具；monitor 登记可用；旧 CLI/扩展工具兼容。
+**v0.3.0 验收（2026-12-23 ✅）**：`record(kind,payload)` 覆盖全部 kind 并做内部校验；`query(text,filters)` 与旧 `search`+`context` 等价并支持过滤/`--brief`；`record(kind="monitor")` 写入 job 表；pi 扩展新增 `research_record`/`research_query`，旧工具/CLI 兼容；45 tests passed。
+
+实现：`thesisfolio/research_store.py`（`record`/`query`/`add_monitor`/`list_monitors`）、`scripts/research.py`（`record`/`query`）、`pi/thesisfolio/extensions/research.ts`；测试 `tests/test_research_v03.py`。
 
 ---
 
@@ -1197,8 +1211,8 @@ Event 状态建议：`rumor / reported / confirmed / implementing / revised / cl
 | **v0.2.0** ✅ | 研究信息分类与索引核心（SQLite-first） | `research.db` schema v1、事件/转载去重、观点/证据/预测版本化、Context Builder、会话沉淀、`/research` 面板 | 第二次相关问题自动召回旧 thesis/event/evidence；7 条转载归并 1 个 event |
 | **v0.2.1** ✅ | 研究实验与假设分支（轻结构、模型自主） | 可选父子 thesis、`run` 审计记录（自由 spec）、`experiment_*`、`--record-experiment`、`research-method` skill | 模型自主拆题/设计实验并可检索比较；无强制模板/固定步骤 |
 | **v0.2.2** ✅ | 判断验证、决策记录与校准（轻结构） | `verify.py` 无前视确定性结算、自由 decision、可选 opportunity、`stats`、`research-review` skill、schema v2 | 预测可无前视结算；自由决策记录；模型按需生成复盘 |
-| **v0.2.3** | 基础加固：Skill 自由度检查与数据源降级 | 三个 research skill 轻量 checklist（触发词/常识/默认选择/逃生舱）；行情源按市场可配置降级链；每次下载记录实际 source 与校验口径 | 三 skill 通过检查；模拟主源超时自动降级并可在 manifest 追溯实际 source |
-| **v0.3.0** | 通用原语工具层 | `record(kind, payload)`（内部按 kind 校验）、`query(text, filters)`；`market`/`web`/`exec` 归类；`record(kind="monitor")` 订阅入口；pi 扩展薄封装；旧 CLI 兼容 | 仅用五原语完成“记录观点→检索历史→回测/验证→写入结论”；monitor 可登记；旧命令仍可用 |
+| **v0.2.3** ✅ | 基础加固：Skill 自由度检查与数据源降级 | 三个 research skill 轻量 checklist（触发词/常识/默认选择/逃生舱）；行情源按市场可配置降级链；每次下载记录实际 source 与校验口径 | 三 skill 通过检查；模拟主源超时自动降级并可在 manifest 追溯实际 source |
+| **v0.3.0** ✅ | 通用原语工具层 | `record(kind, payload)`（内部按 kind 校验）、`query(text, filters)`；`market`/`web`/`exec` 归类；`record(kind="monitor")` 订阅入口；pi 扩展薄封装；旧 CLI 兼容 | 仅用五原语完成“记录观点→检索历史→回测/验证→写入结论”；monitor 可登记；旧命令仍可用 |
 | **v0.4.0** | 一页式工作台 UI（先复用 pi-web claim-ui） | 顶部行情 glance（compact chips/表 + sparkline）；中部统一 query 时间线流；底部输入框触发 record/对话；panel 内 K 线图；自选 >8 项分屏/横向卡片；新闻/研究动态卡片流；`scripts/ui_data.py`；MCP Apps 仅做兼容性评估（默认继续 claim-ui） | 打开 panel 即见行情 glance + 时间线 + 输入框；可打开 K 线图；自选 >8 项无溢出；新 observation 可刷新；不 fork pi-web、不引入第二套 SPA |
 | **【验证检查点】** | 流程节点（非版本号） | v0.4.0 后用至少一个完整季度真实使用；看 `stats`/`verify.py` 的真实命中率与校准；建议 ≥20 条已结算预测、跨 ≥3 品种/主题 | 未满足初步证据不进入 v0.5.0；期间只修 bug/UI/数据质量 |
 | **v0.5.0** | 持续追踪（规则筛选候选 + 模型判断两层） | 筛选层（代码）：`channels.tsv`/AKShare/价格指标阈值、URL/哈希去重、冷却/安静时段、极简 `series/events` 数据入口；判断层（模型）：定时新会话、读候选 + `query` 历史上下文、写回 `research.db`；只做收件箱（不做多通道推送）；工作台可见 + `session_start` 提醒 | 关闭工作台后筛选层运行；同一事件只生成 1 条去重候选；跨多日演化正确追加同一 event；收件箱可追溯且有提醒 |

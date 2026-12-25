@@ -61,12 +61,14 @@ def test_stock_daily_fallback_marks_unadjusted(monkeypatch):
     out = datacatalog.fetch_stock_daily("000001", start="2024-01-01", end="2024-01-31", adjust="qfq")
     assert len(out) == 1
     assert out["adj"].iloc[0] == ""
+    assert out["source"].iloc[0] == "akshare:sina"
 
 
 def test_stock_daily_primary_keeps_qfq(monkeypatch):
     _fake_akshare(monkeypatch, stock_zh_a_hist_em=lambda **kwargs: _em_frame())
     out = datacatalog.fetch_stock_daily("600519", start="2024-01-01", end="2024-01-31", adjust="qfq")
     assert out["adj"].iloc[0] == "qfq"
+    assert out["source"].iloc[0] == "akshare:eastmoney"
 
 
 def test_etf_daily_fallback_marks_unadjusted(monkeypatch):
@@ -80,6 +82,7 @@ def test_etf_daily_fallback_marks_unadjusted(monkeypatch):
     )
     out = datacatalog.fetch_etf_daily("510300", start="2024-01-01", end="2024-01-31", adjust="qfq")
     assert out["adj"].iloc[0] == ""
+    assert out["source"].iloc[0] == "akshare:sina"
 
 
 def test_index_daily_uses_full_history_start(monkeypatch):
@@ -117,3 +120,38 @@ def test_quote_code_parsing_resolves_000001_collision():
     assert datacatalog._parse_quote_code("stock:000001")[0] == "stock"
     assert datacatalog._parse_quote_code("000300")[0] == "index"
     assert datacatalog._parse_quote_code("RB0")[0] == "futures"
+
+
+def test_source_order_config_can_prefer_sina(monkeypatch, tmp_path):
+    cfg = tmp_path / "data_sources.toml"
+    cfg.write_text('[order]\nstock = ["sina", "eastmoney"]\n', encoding="utf-8")
+    monkeypatch.setattr(datacatalog, "DATA_SOURCES_FILE", cfg)
+    called = {"em": 0}
+
+    def em(**kwargs):
+        called["em"] += 1
+        return _em_frame()
+
+    _fake_akshare(
+        monkeypatch,
+        stock_zh_a_hist_em=em,
+        stock_zh_a_hist_sina=lambda **kwargs: _sina_stock_frame(),
+    )
+    out = datacatalog.fetch_stock_daily("600519", start="2024-01-01", end="2024-01-31", adjust="qfq")
+    assert out["source"].iloc[0] == "akshare:sina"
+    assert out["adj"].iloc[0] == ""
+    assert called["em"] == 0
+
+
+def test_all_sources_fail_raises(monkeypatch, tmp_path):
+    cfg = tmp_path / "data_sources.toml"
+    cfg.write_text('[order]\nstock = ["eastmoney", "sina"]\n', encoding="utf-8")
+    monkeypatch.setattr(datacatalog, "DATA_SOURCES_FILE", cfg)
+
+    def fail(**kwargs):
+        raise RuntimeError("down")
+
+    _fake_akshare(monkeypatch, stock_zh_a_hist_em=fail, stock_zh_a_hist_sina=fail)
+    import pytest
+    with pytest.raises(RuntimeError):
+        datacatalog.fetch_stock_daily("600519", start="2024-01-01", end="2024-01-31", adjust="qfq")

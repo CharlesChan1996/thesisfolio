@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.3.0] - 2026-12-23
+
+基础加固与通用原语工具层（v0.2.3 + v0.3.0）。
+
+### 新增（v0.2.3 基础加固）
+- 三个 research skill 自由度检查（research-memory/method/review 均 20–39 行；触发词、默认选择、逃生舱与可编辑提示；research-memory 补充默认优先 `research_record`/`research_query`）。
+- 行情数据源可配置降级链：新增 `config/data_sources.toml`（按市场/周期配置顺序，默认 东财→新浪，期货/分钟按实际实现）；`datacatalog.load_source_order` 读取配置；每次下载记录实际 provider（如 `akshare:eastmoney` / `akshare:sina`）。
+- 降级源仍做 OHLC/时间/复权校验（新浪回退 `adj=""`）；`data_import` 把实际 source 写入 Parquet/`_overview.json`/manifest；primary 全失败时抛出错误，不静默返回空。
+
+### 新增（v0.3.0 通用原语工具层）
+- `record(kind, payload)` 统一写入原语：支持 observation/event/event_update/thesis/thesis_revise/evidence/prediction/decision/run/experiment/experiment_update/outcome/opportunity/link/monitor；内部按 kind 做 schema/必填校验；旧 CLI 命令全部保留兼容。
+- `query(text, filters)` 统一检索原语：支持 kind/symbol/topic/status/start/end 过滤和 `--brief`（等价 context）；扩展检索 run/decision/opportunity；旧 `search`/`context` 保留。
+- `record(kind="monitor", payload={...})` 订阅入口：写入 `job` 表（MON-xxxx）并可用 `list_monitors` 查询，供 v0.5.0 持续追踪使用。
+- pi 扩展新增 `research_record` / `research_query` 工具；旧工具保留兼容。
+- 工具归类（不新建）：`market`=`quant_api.py`，`web`=pi-web-access/aktools，`exec`=bash/`run_backtest.py`/`verify.py`。
+
+### 验收
+- `python -m pytest tests -q`：45 passed（新增数据源配置/降级/实际 source、record 全 kind、query 等价与过滤、monitor、CLI 兼容测试）。
+- 实测：主源异常时按配置切到下一源并记录实际 source；模型可通过 `record`/`query` 完成记录→检索闭环，旧命令可用。
+
 ## [0.2.2] - 2026-12-23
 
 轻结构研究实验、确定性判断验证与自由决策记录（含 v0.2.1 + v0.2.2）。

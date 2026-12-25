@@ -14,6 +14,8 @@
   python scripts/research.py evidence_add --thesis TH-0001 --stance oppose --title "..." --url ...
   python scripts/research.py prediction_add --thesis TH-0001 --symbol JM --direction long --expiry 2026-12-31
   python scripts/research.py search "焦煤" [--kind thesis] [--symbol JM]
+  python scripts/research.py record --kind thesis --payload '{"title":"...","falsify_if":"..."}'
+  python scripts/research.py query "焦煤" [--kind thesis] [--brief]
   python scripts/research.py context --question "焦煤现在还能做多吗" [--symbol JM] [--topic 焦煤]
   python scripts/research.py ingest-session --session-id S1 --summary-file summary.md --candidates-json c.json --yes
   python scripts/research.py due [--now 2026-12-31]
@@ -304,6 +306,22 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("stats", help="原始统计：命中率、样本量、按标的/主题/信心分组")
 
+    p = sub.add_parser("record", help="通用写入原语：record(kind, payload)")
+    p.add_argument("--kind", required=True, help="observation/event/event_update/thesis/thesis_revise/evidence/prediction/decision/run/experiment/experiment_update/outcome/opportunity/link/monitor")
+    p.add_argument("--payload", default=None, help="JSON 对象字符串")
+    p.add_argument("--payload-file", default=None, help="JSON 文件路径")
+
+    p = sub.add_parser("query", help="通用检索原语：query(text, filters) / --brief 等价 context")
+    p.add_argument("text", nargs="?", default="")
+    p.add_argument("--kind", action="append", help="可重复：observation/event/thesis/evidence/run/decision/opportunity")
+    p.add_argument("--symbol", default=None)
+    p.add_argument("--topic", default=None)
+    p.add_argument("--status", default=None)
+    p.add_argument("--start", default=None)
+    p.add_argument("--end", default=None)
+    p.add_argument("--limit", type=int, default=50)
+    p.add_argument("--brief", action="store_true", help="返回 Research Brief（等价 context）")
+
     p = sub.add_parser("search", help="按关键词/分类/标的/主题检索")
     p.add_argument("query", nargs="?", default="")
     p.add_argument("--kind", action="append", choices=("observation", "event", "thesis", "evidence"),
@@ -499,6 +517,21 @@ def main(argv: list[str] | None = None) -> int:
             _out({"ok": True, "opportunities": store.list_opportunities(status=args.status)})
         elif cmd == "stats":
             _out({"ok": True, "stats": store.stats()})
+        elif cmd == "record":
+            payload = None
+            if args.payload_file:
+                payload = json.loads(Path(args.payload_file).read_text(encoding="utf-8-sig"))
+            elif args.payload is not None:
+                payload = _json_arg(args.payload)
+            if payload is None:
+                raise ValueError("record 需要 --payload 或 --payload-file")
+            res = store.record(args.kind, payload)
+            _out({"ok": True, "kind": args.kind, "result": res})
+        elif cmd == "query":
+            res = store.query(args.text, kinds=args.kind, symbol=args.symbol, topic=args.topic,
+                              status=args.status, start=args.start, end=args.end, limit=args.limit,
+                              brief=args.brief)
+            _out({"ok": True, **res})
         elif cmd == "search":
             _out({"ok": True, "results": store.search(
                 args.query, kinds=args.kind, symbol=args.symbol, topic=args.topic, limit=args.limit)})
