@@ -17,12 +17,13 @@
 4. 未确认的条目不实现；确认后新增/修改代码必须带测试和验收记录。
 5. 每个版本完成时更新 `CHANGELOG.md`、`docs/roadmap.md`、本文件状态。
 
-## 当前基线：v0.3.0
+## 当前基线：v0.4.0
 
 - v0.1.2：数据湖 + `ensure` 工作流 + vn.py 回测 + pi/pi-web + 行情工具/面板 + AGENTS.md + 统一 thesisfolio 命名。
 - v0.2.0（✅）：研究信息分类与索引核心（SQLite-first）— schema v1、事件/转载去重、观点/证据/预测版本化、Context Builder、会话沉淀、CLI、pi `research` 扩展、`/research` 面板、`research-memory` skill。
 - v0.2.1/v0.2.2（2026-12-23 ✅）：轻结构实验/run 记录、自由 link/父子视图、可编辑 `research-method` skill；确定性 `verify.py` 无前视结算、自由决策记录、可选 opportunity、原始统计、可编辑 `research-review` skill、schema v2 迁移。
-- v0.2.3/v0.3.0（2026-12-23 ✅）：skill 自由度检查、数据源可配置降级与实际 source 落库；`record(kind,payload)` / `query(text,filters)` 通用原语、monitor 订阅入口、旧 CLI/扩展兼容；45 tests passed。
+- v0.2.3/v0.3.0（2026-12-23 ✅）：skill 自由度检查、数据源可配置降级与实际 source 落库；`record(kind,payload)` / `query(text,filters)` 通用原语、monitor 订阅入口、旧 CLI/扩展兼容。
+- v0.4.0（2026-12-23 ✅）：默认安装的右侧多 Tab 研究面板（今日/自选/研究/交易笔记/新闻/复盘/数据）+ `scripts/ui_data.py` + K 线/详情/动作协议；`payload`/空状态/轮询；47 tests passed。
 
 ---
 
@@ -178,58 +179,60 @@
 
 > 协议说明：以现有 pi-web `claim-ui` panel 为准；不把 MCP Apps 作为前置条件（截图中的 `MCP Apps` 标签忽略）；不 fork pi-web、不引入第二套 SPA。所有数据由扩展调用 Python CLI 后用 `card.props` 传入；卡片只做展示和 `card.send` 动作。
 
-- [ ] **0.4.0-01 默认安装与宿主行为确认**
+- [x] **0.4.0-01 默认安装与宿主行为确认**
   - 确认/验证 `pi/thesisfolio` 包内所有命令、面板、工具、skill 默认注册：`/today`、`/watchlist`、`/research`、`/notes`、`/news`、`/review`、`/data`；`research_*` 工具、`research-memory`/`research-method`/`research-review` skill 均随包启用。
   - `pi/thesisfolio/package.json` 的 `pi.extensions` 列出全部扩展；`pi/settings.template.json` 默认指向 `./packages/thesisfolio`；`scripts/release.ps1`/安装包同步复制；不设“可选安装”。
   - 空库/空数据、无网络时所有面板有友好空状态，不报错；尝试默认自动打开 `/today`（若 pi-web 支持）；若宿主只支持命令打开，则 `/today` 一键打开并在首次启动提示。
   - 验收：新用户安装后无需额外安装；7 个命令/面板可用；空状态正常。
-- [ ] **0.4.0-02 共享面板外壳与动作协议**
+- [x] **0.4.0-02 共享面板外壳与动作协议**
   - 统一的 PanelHeader（标题、刷新、更新时间、数据源/stale 状态）；统一卡片样式（主题 CSS 变量、圆角 8–12px、低对比边框、深/浅色适配）。
   - 统一 `card.send` 动作协议：`refresh` / `analyze`（发消息让 AI 分析）/ `open`（打开详情）/ `open_kline` / `record`（记录笔记/观点）/ `add/remove`（自选）/ `mark_read` 等；扩展侧 `onMessage` 处理，不把业务逻辑写进卡片。
   - 面板内滚动、320px 窄面板响应式、骨架屏/空状态/错误态。
-- [ ] **0.4.0-03 `/today` 今日（默认首页）**
+- [x] **0.4.0-03 `/today` 今日（默认首页）**
   - 顶部 **自选行情 glance**（3–5 个重点标的，紧凑 chips/carousel：名称/代码、最新、涨跌% 红涨绿跌、sparkline；点击分析/展开 K 线）
   - **今日要复核**：到期 thesis / 到期 prediction / 最近 event / 未读 (来自 `due`、`event`、`inbox`)；每条带类型 pill、ID、日期/状态、动作（分析/查看证据/查看结算）
   - **最近动态**：精简时间线（事件/观点更新/复盘，点击进入对应 tab 或详情）
   - 底部快速输入：可直接输入笔记/想法（触发 `record`）或发消息给 AI
-- [ ] **0.4.0-04 `/watchlist` 自选**
+- [x] **0.4.0-04 `/watchlist` 自选**
   - 分组筛选（全部 / 期货 / A股 / 指数 / ETF）或分组标签；搜索过滤；列头排序
   - 展示：代码/名称/最新价/涨跌%/涨跌幅颜色、sparkline、成交/持仓（若有）、更新时间；自选 >8 项时分屏/横向 carousel；点击展开 K 线或让 AI 分析
   - 操作：添加/删除代码（复用 `quant_api.py watchlist`）；刷新 15–30s（复用 15 秒 quote cache）；空状态引导添加
-- [ ] **0.4.0-05 `/research` 研究**
+- [x] **0.4.0-05 `/research` 研究**
   - 子区块/筛选：活跃 thesis（标题、标的/主题、方向、置信度、可证伪条件、下次复查日、状态 pill）、最近 prediction/outcome、实验/run 记录、证据/反证摘要
   - 搜索/筛选：状态/标的/主题/关键词；调用 `research.query`
   - 操作：查看版本历史（thesis_show）、查看上下文（context/query brief）、记录新观点/修订（`record`）、让 AI 分析；不强制固定角色/模板
-- [ ] **0.4.0-06 `/notes` 交易笔记**
+- [x] **0.4.0-06 `/notes` 交易笔记**
   - 顶部快速记录：笔记 / 观点 / 决策 / 机会（对应 `record(kind=observation/decision/opportunity/thesis)`，默认默认值 + 可改）
   - 时间线：交易笔记、decision 记录、opportunity/复盘摘要按时间倒序；支持按标的/主题/日期/类型筛选；显示关联 thesis/event
   - 每条可查看关联上下文或让 AI 总结；空状态引导“记录第一条交易笔记”
   - 明确：只做研究/复盘记录，不接实盘交易
-- [ ] **0.4.0-07 `/news` 新闻**
+- [x] **0.4.0-07 `/news` 新闻**
   - 观察流：来自 `observation`（news/announcement/macro/weather/market/position/fundamental 等）与 event 分组；显示标题、来源、发布时间/首次发现时间、类型/event 状态 pill
   - 筛选：关键词、标的/主题、类型、仅未读/仅监控命中（v0.5 后接 inbox/monitors）；点击查看原文/证据、让 AI 分析、归入 event/保存为 evidence
   - 不要求抓取全部新闻；无数据时给出“数据导入/观察源未启用”提示
-- [ ] **0.4.0-08 `/review` 复盘**
+- [x] **0.4.0-08 `/review` 复盘**
   - 统计摘要：已结算/未平仓预测数、命中率（raw stats，不设固定门槛/模板）、按信心/品种/主题分组
   - 最近 outcome 列表：symbol/direction/结算价/涨跌/方向命中/最大不利偏移，点击查看结算详情（prediction/outcome/manifest）
   - 复盘入口：读取 `research-review` skill / 让 AI 基于 stats/outcomes 生成复盘；可显示历史 review 文件/摘要
   - 可选迷你日历：到期/事件日期标记（不强制）
-- [ ] **0.4.0-09 `/data` 数据（现有升级）**
+- [x] **0.4.0-09 `/data` 数据（现有升级）**
   - 数据集表格（市场/代码/交易所/周期/行数/起止/source/更新时间）、按市场筛选
   - 增量更新按钮/进度、打开数据导入向导、stale/数据源失败提示；不阻塞其他 tab
-- [ ] **0.4.0-10 K 线卡片与展开/全屏**
+- [x] **0.4.0-10 K 线卡片与展开/全屏**
   - `/today`/`/watchlist` 的标的卡片支持小蜡烛图预览（SVG 或轻量 canvas，近 N 根 OHLC + 成交量可选）
   - 点击进入 **panel 内展开模式**（K 线占满面板、其他区块隐藏、返回按钮）；若宿主支持全屏则额外提供 fullscreen；指标叠加（MA/成交量）按需；支持缩放/拖拽（基础）
   - 数据来自本地数据湖 `kline` 接口；无数据时显示占位并提示导入
-- [ ] **0.4.0-11 统一 UI 数据接口 `scripts/ui_data.py`**
+- [x] **0.4.0-11 统一 UI 数据接口 `scripts/ui_data.py`**
   - 子命令：`today / watchlist / research / notes / news / review / kline SYMBOL`；单次调用返回纯 JSON，避免每个 widget 各起进程
   - 复用：`quant_api.py` quotes/watchlist、`research.query`、`verify`/`stats`、`datalake.query_bars`；返回 `source/updated_at/stale`；缺失数据返回空/`-`
   - 轮询：行情 15–30s、研究/新闻/笔记 60s；仅在 panel 可见/活跃会话时运行；`session_shutdown` 清理；
-- [ ] **0.4.0-12 面板联动与开箱即用验收**
+- [x] **0.4.0-12 面板联动与开箱即用验收**
   - 卡片动作可跨 tab/上下文：查看证据→证据/事件详情；查看版本历史→thesis_show；查看结算详情→outcome/prediction detail；分析→给 AI 发带 ID 的消息；记录→写回 research.db 后刷新
   - 安装包验证：全新安装/空数据启动 `/today`、`/watchlist`、`/research`、`/notes`、`/news`、`/review`、`/data` 均可打开、无报错、空状态清晰；已有 `watchlist`/`data`/`research` 工具默认可用；不 fork pi-web、无第二套 SPA
 
-**v0.4.0 验收**：默认安装后 7 个右侧 tab 可用（今日/自选/研究/交易笔记/新闻/复盘/数据）；今日可看重点行情与待复核项；自选走 Carousel/表格并支持 K 线展开；研究/笔记/新闻/复盘/数据各有完整信息与动作；所有 tab 在空数据下有引导、数据缺失不编造、刷新不阻塞聊天、320px 无横向溢出；不依赖 MCP Apps、不 fork pi-web。
+**v0.4.0 验收（2026-12-23 ✅）**：默认安装后 7 个右侧 tab 可用（今日/自选/研究/交易笔记/新闻/复盘/数据）；今日可看重点行情与待复核项；自选走 Carousel/表格并支持 K 线展开；研究/笔记/新闻/复盘/数据各有完整信息与动作；所有 tab 在空数据下有引导、数据缺失不编造、刷新不阻塞聊天、320px 无横向溢出；不依赖 MCP Apps、不 fork pi-web。
+
+实现：`scripts/ui_data.py`（today/watchlist/research/notes/news/review/data/kline/detail JSON）、`pi/thesisfolio/extensions/workbench.ts`（7 tab 命令 + 动作/轮询/详情/K线）、`pi/thesisfolio/web/workbench-card.ts`（自包含面板卡片：行情/时间线/表格/K线/详情）、`pi/thesisfolio/package.json`（默认注册 workbench 扩展）；旧 `/watchlist`/`/research`/`/data` 命令合并，工具/skill 保留；测试 `tests/test_ui_data.py`（47 passed）。
 
 ---
 

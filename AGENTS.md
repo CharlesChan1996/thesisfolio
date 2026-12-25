@@ -27,7 +27,8 @@
 | AI 查询数据入口（JSON/文本） | `scripts/quant_api.py` |
 | 研究信息分类/索引/事件/观点/证据/预测/实验/决策/统计/context + 通用原语 `record`/`query`/monitor | `thesisfolio/research_store.py`、`scripts/research.py`（`data/research.db` + `research/`） |
 | 预测到期确定性结算（无前视） | `scripts/verify.py` |
-| pi 工具、面板、skills | `pi/thesisfolio/`（含 `research` 扩展与 `research-memory` skill） |
+| pi 工具、面板、skills | `pi/thesisfolio/`（含 `workbench` 多 Tab 面板 + `research` 扩展 + skills） |
+| 工作台 UI 数据接口（today/watchlist/research/notes/news/review/data/kline/detail） | `scripts/ui_data.py` |
 | vn.py 只读 Parquet 适配器 | `vnpy_duckdb/` |
 | 示例策略与配置 | `strategies/`、`configs/examples/` |
 | 历史海龟配置（需自带主连数据） | `configs/backtests/legacy/` |

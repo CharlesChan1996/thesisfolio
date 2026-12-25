@@ -71,44 +71,6 @@ export default function watchlist(pi: ExtensionAPI) {
     currentCtx = null;
   };
 
-  pi.registerCommand("watchlist", {
-    description: "打开自选行情面板（股票/期货/指数）",
-    handler: async (_args, ctx) => {
-      if (ctx.mode !== "tui") {
-        ctx.ui.notify("watchlist 需要在交互会话中使用", "warning");
-        return;
-      }
-      currentCtx = ctx;
-      await refresh(ctx);
-      await ctx.ui.custom<void>((tui, _theme, _kb, _done) => {
-        redraw = () => tui.requestRender();
-        pi.events.emit("pi-web/v1/claim-ui", {
-          entry: "./web/watchlist-card.ts",
-          placement: "panel",
-          props: () => ({ ...props(), lastMessage: "" }),
-          onMessage: async (message: CardMessage) => {
-            if (!currentCtx) return;
-            if (message.type === "refresh") await refresh(currentCtx);
-            else if (message.type === "add" && message.code) {
-              await runQuantApi(currentCtx, ["watchlist", "add", ...String(message.code).split(/[,，\s]+/).filter(Boolean)]);
-              await refresh(currentCtx);
-            } else if (message.type === "remove" && message.code) {
-              await runQuantApi(currentCtx, ["watchlist", "remove", message.code]);
-              await refresh(currentCtx);
-            } else if (message.type === "analyze" && message.code) {
-              pi.sendUserMessage?.(`请结合本地数据湖（market_bars）和实时行情（market_quote），分析 ${message.code} 的近期走势、关键价位与需要关注的风险。`);
-            }
-          },
-        });
-        if (!timer) timer = setInterval(() => { if (currentCtx) void refresh(currentCtx); }, 20000);
-        return new TuiList(props) as any;
-      });
-      if (timer) clearInterval(timer);
-      timer = null;
-      redraw = null;
-    },
-  });
-
   pi.registerTool({
     name: "watchlist_add",
     label: "加自选",

@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.4.0] - 2026-12-23
+
+默认安装的右侧多 Tab 研究面板（pi-web `claim-ui` panel）。
+
+### 新增
+- **`scripts/ui_data.py`**：统一 UI JSON 数据接口（today / watchlist / research / notes / news / review / data / kline / detail）；复用本地数据湖、quotes 缓存、research.db/query/stats；缺失返回空/不编造。
+- **右侧多 Tab 工作台**（`pi/thesisfolio/extensions/workbench.ts` + `web/workbench-card.ts`）：默认注册 7 个 tab 命令，随 pi 包/安装包默认安装，无需额外插件：
+  - `/today`：重点行情 Carousel（红涨绿跌/数字动效/sparkline）、今日要复核（到期观点/预测/事件）、最近动态 CardList、快速记录/问 AI
+  - `/watchlist`：分组筛选（全部/期货/A股/指数/ETF）、搜索、Carousel 行情卡、添加/删除、K 线展开、分析
+  - `/research`：观点卡片（状态/置信度/可证伪条件/版本数）、预测/outcome、实验/run、查看版本历史/分析
+  - `/notes`：交易笔记/决策/机会时间线 + 快速记录
+  - `/news`：事件分组 + 新闻/公告/宏观/观察流 + 查看原文/分析
+  - `/review`：命中率/样本统计、按信心/品种分组、最近 outcome、生成复盘
+  - `/data`：数据集表格（source/行数/起止）、增量更新、打开数据导入向导
+- **K 线卡片**：`/today`、`/watchlist` 卡片可展开面板内 K 线（SVG 蜡烛图、OHLC 来自本地数据湖），返回按钮回到原面板；无数据时显示引导。
+- **统一动作协议**：`refresh / analyze / open_kline / close_kline / detail / close_detail / add_watch / remove_watch / record_note / send / data_update / data_wizard`；详情展示 thesis 版本/证据/预测、event、observation、outcome、experiment 等。
+- 旧的 `/watchlist`、`/research`、`/data` 命令收拢到工作台；原有工具（`research_*`、`market_*`、`watchlist_*`）和 skill 全部保留并默认可用。
+
+### 验收
+- `python -m pytest tests -q`：47 passed（新增 `tests/test_ui_data.py` 覆盖 today/watchlist/research/notes/news/review/data/kline/detail）。
+- 所有 tab 默认注册；空数据有引导；不依赖 MCP Apps、不 fork pi-web、不引入第二套 SPA。
+
 ## [0.3.0] - 2026-12-23
 
 基础加固与通用原语工具层（v0.2.3 + v0.3.0）。

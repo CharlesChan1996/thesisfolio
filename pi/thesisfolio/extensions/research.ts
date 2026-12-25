@@ -131,36 +131,6 @@ export default function research(pi: ExtensionAPI) {
     }
   });
 
-  pi.registerCommand("research", {
-    description: "打开研究记忆面板（待复查观点 / 活跃观点 / 事件）",
-    handler: async (_args, ctx) => {
-      if (ctx.mode !== "tui") {
-        ctx.ui.notify("research 需要在交互会话中使用", "warning");
-        return;
-      }
-      currentCtx = ctx;
-      await refresh(ctx);
-      await ctx.ui.custom<void>((tui, _theme, _kb, _done) => {
-        redraw = () => tui.requestRender();
-        pi.events.emit("pi-web/v1/claim-ui", {
-          entry: "./web/research-card.ts",
-          placement: "panel",
-          props: () => ({ ...props(), lastMessage: "" }),
-          onMessage: async (message: CardMessage) => {
-            if (!currentCtx) return;
-            if (message.type === "refresh") await refresh(currentCtx);
-            else if (message.type === "analyze" && message.topic) {
-              pi.sendUserMessage?.(`请先调用 research_context 检索与「${message.topic}」相关的旧观点/事件/证据，再结合本地数据湖分析，并明确区分继承/修订/推翻/新增。`);
-            }
-          },
-        });
-        return new TuiResearch(props) as any;
-      });
-      redraw = null;
-      currentCtx = null;
-    },
-  });
-
   pi.registerTool({
     name: "research_context",
     label: "研究上下文",
