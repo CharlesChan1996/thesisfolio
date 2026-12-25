@@ -245,7 +245,7 @@ python scripts/data_wizard.py        # 图形数据导入向导（需 tkinter）
 - **v0.2.2** ✅ — 判断验证、决策记录与校准（轻结构）：`verify.py` 无前视确定性结算、自由 decision、可选 opportunity、`stats`、`research-review` skill、schema v2。
 - **v0.2.3** ✅ — 基础加固：Skill 自由度检查（触发词/常识/默认选择/逃生舱，轻量 checklist）与行情数据源可配置降级链（记录实际 source、校验口径）。
 - **v0.3.0** ✅ — 通用原语工具层：`record(kind,payload)`（内部按 kind 校验）、`query(text,filters)`；`market`/`web`/`exec` 归类；`record(kind="monitor")` 订阅入口；旧 CLI 兼容。
-- **v0.4.0** — 一页式工作台 UI（先复用 pi-web `claim-ui`）：顶部行情 glance（自选/重点 + sparkline + 红涨绿跌）、中部统一 query 时间线流、底部输入框触发 record/对话；panel 内 K 线图；自选 >8 项分屏/横向卡片；新闻/研究动态卡片流；`scripts/ui_data.py`；MCP Apps 仅评估不硬依赖。设计见 [docs/UI_DESIGN.md](docs/UI_DESIGN.md)。
+- **v0.4.0** — 右侧多 Tab 研究面板（默认安装、开箱即用）：`/today`（重点行情 glance + 今日要复核 + 最近动态 + 快速输入）、`/watchlist`（分组自选 Carousel/表格 + sparkline + K 线展开）、`/research`（观点/版本/证据/预测/实验）、`/notes`（交易笔记/决策/机会时间线 + 快速记录）、`/news`（新闻/公告/宏观/事件流）、`/review`（stats/outcome/复盘/日历）、`/data`（数据集/更新/导入）；统一 `scripts/ui_data.py`；全部 tab/工具/skill 随包默认注册；不依赖 MCP Apps、不 fork pi-web。设计见 [docs/UI_DESIGN.md](docs/UI_DESIGN.md)。
 - **【验证检查点】** — v0.4.0 后用至少一个完整季度真实使用，看 `stats`/`verify.py` 的真实命中率/校准与复盘使用；建议 ≥20 条已结算预测、跨 ≥3 品种/主题；未满足不启动 v0.5.0。
 - **v0.5.0** — 持续追踪（规则筛选候选 + 模型判断两层）：筛选层（channels.tsv/阈值/去重/冷却 + 极简 series/events）、判断层（定时新会话读候选+历史上下文写回 `research.db`）、只做收件箱（不做多通道推送）；工作台可见 + `session_start` 提醒；取消场景模板。
 - **v0.6.0** — 深度研究与主题沉淀：原则性 deep-research skill（反证/替代解释/来源可追溯/不确定就明说/历史案例先选后揭示）；主题 summary 作为研究自然产出（不建独立 wiki 编译系统）；跨会话融合并入 `query`。

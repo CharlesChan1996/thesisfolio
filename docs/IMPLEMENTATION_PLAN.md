@@ -172,33 +172,64 @@
 
 ---
 
-## v0.4.0 — 一页式工作台 UI（先复用 pi-web claim-ui）
+## v0.4.0 — 右侧多 Tab 研究面板（默认安装、开箱即用）
 
-目标：做一个简洁的“一页式工作台”：顶部行情 glance + 中间统一时间线流 + 输入框触发记录/分析。**先基于现有 pi-web `claim-ui` panel 实现，MCP Apps 只做兼容性评估，不把协议切换作为交付前提；不 fork pi-web、不新建第二套 SPA。**
+目标：基于现有 `pi-web/v1/claim-ui` 的右侧 panel（`placement: "panel"`）构建多 Tab 工作台；**全部 tab、工具、skill 随 `pi/thesisfolio` 包默认安装/注册**，用户无需额外安装插件或配置；打开工作台即可看到/一键打开今日面板。参考截图效果：自选 Carousel、K 线卡片（面板内展开/全屏）、时间线 CardList；详细 UI 规范见 [`docs/UI_DESIGN.md`](UI_DESIGN.md)。
 
-- [ ] **0.4.0-01 MCP Apps 兼容性评估（spike，不阻塞）**
-  - 评估 pi-web 当前 `pi-web/v1/claim-ui`（`panel`/`float`、无网络 sandbox iframe）与 MCP Apps 标准（`ui://` 资源、fullscreen/carousel/card-list display modes、host 主题变量）的差距。
-  - 产出迁移成本/收益对比与需改文件清单；**默认继续使用 claim-ui**，只有确认 pi-web 宿主支持或明确愿意改宿主时才迁移。
-  - 验收：一份评估结论；不影响 0.4.0-02~05 用 claim-ui 交付。
-- [ ] **0.4.0-02 一页式工作台（panel）**
-  - 不做五个写死的固定组件；用一个 panel 内的统一布局：
-    - 顶部 **行情 glance**：紧凑行情 chips/表（自选 + 活跃 thesis symbol；最新价、涨跌幅红涨绿跌、sparkline、刷新时间）
-    - 中部 **统一时间线**：query 结果流（observation / event / thesis / prediction / outcome / decision，按时间倒序，类型 pill、来源、可点击分析）
-    - 底部 **输入框**：直接输入文字触发 `record`（按前缀/自然语言）或发送给 AI 对话；`/` 聚焦
-  - 320px 窄面板响应式；主题 CSS 变量；刷新/轮询不阻塞聊天；数据缺失显示 `-`。
-  - 验收：打开 panel 即看到行情 glance + 最近时间线；输入框可触发记录/分析；刷新不阻塞；无横向溢出。
-- [ ] **0.4.0-03 K 线图（先 panel 内展开，fullscreen 视宿主能力）**
-  - 点击行情 chip/标的 → panel 内展开 K 线图（蜡烛/成交量/MA 等基础叠加、缩放拖拽）；若宿主支持 MCP Apps/全屏，再适配 fullscreen；不独立设计绘图协议。
-  - 验收：panel 内可打开/关闭 K 线图，退出后对话回到原上下文；不依赖未确认的协议。
-- [ ] **0.4.0-04 自选行情横向/分屏卡片**
-  - 自选超过 8 项时支持分屏/横向滚动（carousel 模式），每屏 3–8 项、每卡最多 1 个 CTA；不出现横向溢出。
-- [ ] **0.4.0-05 新闻/研究动态流（卡片列表）**
-  - 与时间线共享 query 数据，适配窄面板的横向/纵向卡片；支持类型筛选、搜索/排序；新增 observation 后能刷新追加，点击卡片触发 AI 分析。
-- [ ] **0.4.0-06 统一 UI 数据接口 `scripts/ui_data.py`**
-  - `workbench` / `watchlist` / `timeline` 等单次 JSON；复用 `quant_api.py` 报价缓存、本地数据湖 sparkline、`research.query`；evaluate 面板轮询 15–30s（行情）/60s（研究），仅面板可见时运行，`session_shutdown` 清理。
-  - 验收：单次请求不拖慢聊天；错误/stale 有提示；缺失不编造。
+> 协议说明：以现有 pi-web `claim-ui` panel 为准；不把 MCP Apps 作为前置条件（截图中的 `MCP Apps` 标签忽略）；不 fork pi-web、不引入第二套 SPA。所有数据由扩展调用 Python CLI 后用 `card.props` 传入；卡片只做展示和 `card.send` 动作。
 
-**v0.4.0 验收**：打开工作台看到行情 glance + 统一时间线 + 输入框；点击标的可在 panel 内看 K 线；自选超 8 项可分屏且无溢出；新增 observation 能刷新到动态流；不引入第二套私有 UI 协议（除非 0.4.0-01 评估确认迁移）；不 fork pi-web。
+- [ ] **0.4.0-01 默认安装与宿主行为确认**
+  - 确认/验证 `pi/thesisfolio` 包内所有命令、面板、工具、skill 默认注册：`/today`、`/watchlist`、`/research`、`/notes`、`/news`、`/review`、`/data`；`research_*` 工具、`research-memory`/`research-method`/`research-review` skill 均随包启用。
+  - `pi/thesisfolio/package.json` 的 `pi.extensions` 列出全部扩展；`pi/settings.template.json` 默认指向 `./packages/thesisfolio`；`scripts/release.ps1`/安装包同步复制；不设“可选安装”。
+  - 空库/空数据、无网络时所有面板有友好空状态，不报错；尝试默认自动打开 `/today`（若 pi-web 支持）；若宿主只支持命令打开，则 `/today` 一键打开并在首次启动提示。
+  - 验收：新用户安装后无需额外安装；7 个命令/面板可用；空状态正常。
+- [ ] **0.4.0-02 共享面板外壳与动作协议**
+  - 统一的 PanelHeader（标题、刷新、更新时间、数据源/stale 状态）；统一卡片样式（主题 CSS 变量、圆角 8–12px、低对比边框、深/浅色适配）。
+  - 统一 `card.send` 动作协议：`refresh` / `analyze`（发消息让 AI 分析）/ `open`（打开详情）/ `open_kline` / `record`（记录笔记/观点）/ `add/remove`（自选）/ `mark_read` 等；扩展侧 `onMessage` 处理，不把业务逻辑写进卡片。
+  - 面板内滚动、320px 窄面板响应式、骨架屏/空状态/错误态。
+- [ ] **0.4.0-03 `/today` 今日（默认首页）**
+  - 顶部 **自选行情 glance**（3–5 个重点标的，紧凑 chips/carousel：名称/代码、最新、涨跌% 红涨绿跌、sparkline；点击分析/展开 K 线）
+  - **今日要复核**：到期 thesis / 到期 prediction / 最近 event / 未读 (来自 `due`、`event`、`inbox`)；每条带类型 pill、ID、日期/状态、动作（分析/查看证据/查看结算）
+  - **最近动态**：精简时间线（事件/观点更新/复盘，点击进入对应 tab 或详情）
+  - 底部快速输入：可直接输入笔记/想法（触发 `record`）或发消息给 AI
+- [ ] **0.4.0-04 `/watchlist` 自选**
+  - 分组筛选（全部 / 期货 / A股 / 指数 / ETF）或分组标签；搜索过滤；列头排序
+  - 展示：代码/名称/最新价/涨跌%/涨跌幅颜色、sparkline、成交/持仓（若有）、更新时间；自选 >8 项时分屏/横向 carousel；点击展开 K 线或让 AI 分析
+  - 操作：添加/删除代码（复用 `quant_api.py watchlist`）；刷新 15–30s（复用 15 秒 quote cache）；空状态引导添加
+- [ ] **0.4.0-05 `/research` 研究**
+  - 子区块/筛选：活跃 thesis（标题、标的/主题、方向、置信度、可证伪条件、下次复查日、状态 pill）、最近 prediction/outcome、实验/run 记录、证据/反证摘要
+  - 搜索/筛选：状态/标的/主题/关键词；调用 `research.query`
+  - 操作：查看版本历史（thesis_show）、查看上下文（context/query brief）、记录新观点/修订（`record`）、让 AI 分析；不强制固定角色/模板
+- [ ] **0.4.0-06 `/notes` 交易笔记**
+  - 顶部快速记录：笔记 / 观点 / 决策 / 机会（对应 `record(kind=observation/decision/opportunity/thesis)`，默认默认值 + 可改）
+  - 时间线：交易笔记、decision 记录、opportunity/复盘摘要按时间倒序；支持按标的/主题/日期/类型筛选；显示关联 thesis/event
+  - 每条可查看关联上下文或让 AI 总结；空状态引导“记录第一条交易笔记”
+  - 明确：只做研究/复盘记录，不接实盘交易
+- [ ] **0.4.0-07 `/news` 新闻**
+  - 观察流：来自 `observation`（news/announcement/macro/weather/market/position/fundamental 等）与 event 分组；显示标题、来源、发布时间/首次发现时间、类型/event 状态 pill
+  - 筛选：关键词、标的/主题、类型、仅未读/仅监控命中（v0.5 后接 inbox/monitors）；点击查看原文/证据、让 AI 分析、归入 event/保存为 evidence
+  - 不要求抓取全部新闻；无数据时给出“数据导入/观察源未启用”提示
+- [ ] **0.4.0-08 `/review` 复盘**
+  - 统计摘要：已结算/未平仓预测数、命中率（raw stats，不设固定门槛/模板）、按信心/品种/主题分组
+  - 最近 outcome 列表：symbol/direction/结算价/涨跌/方向命中/最大不利偏移，点击查看结算详情（prediction/outcome/manifest）
+  - 复盘入口：读取 `research-review` skill / 让 AI 基于 stats/outcomes 生成复盘；可显示历史 review 文件/摘要
+  - 可选迷你日历：到期/事件日期标记（不强制）
+- [ ] **0.4.0-09 `/data` 数据（现有升级）**
+  - 数据集表格（市场/代码/交易所/周期/行数/起止/source/更新时间）、按市场筛选
+  - 增量更新按钮/进度、打开数据导入向导、stale/数据源失败提示；不阻塞其他 tab
+- [ ] **0.4.0-10 K 线卡片与展开/全屏**
+  - `/today`/`/watchlist` 的标的卡片支持小蜡烛图预览（SVG 或轻量 canvas，近 N 根 OHLC + 成交量可选）
+  - 点击进入 **panel 内展开模式**（K 线占满面板、其他区块隐藏、返回按钮）；若宿主支持全屏则额外提供 fullscreen；指标叠加（MA/成交量）按需；支持缩放/拖拽（基础）
+  - 数据来自本地数据湖 `kline` 接口；无数据时显示占位并提示导入
+- [ ] **0.4.0-11 统一 UI 数据接口 `scripts/ui_data.py`**
+  - 子命令：`today / watchlist / research / notes / news / review / kline SYMBOL`；单次调用返回纯 JSON，避免每个 widget 各起进程
+  - 复用：`quant_api.py` quotes/watchlist、`research.query`、`verify`/`stats`、`datalake.query_bars`；返回 `source/updated_at/stale`；缺失数据返回空/`-`
+  - 轮询：行情 15–30s、研究/新闻/笔记 60s；仅在 panel 可见/活跃会话时运行；`session_shutdown` 清理；
+- [ ] **0.4.0-12 面板联动与开箱即用验收**
+  - 卡片动作可跨 tab/上下文：查看证据→证据/事件详情；查看版本历史→thesis_show；查看结算详情→outcome/prediction detail；分析→给 AI 发带 ID 的消息；记录→写回 research.db 后刷新
+  - 安装包验证：全新安装/空数据启动 `/today`、`/watchlist`、`/research`、`/notes`、`/news`、`/review`、`/data` 均可打开、无报错、空状态清晰；已有 `watchlist`/`data`/`research` 工具默认可用；不 fork pi-web、无第二套 SPA
+
+**v0.4.0 验收**：默认安装后 7 个右侧 tab 可用（今日/自选/研究/交易笔记/新闻/复盘/数据）；今日可看重点行情与待复核项；自选走 Carousel/表格并支持 K 线展开；研究/笔记/新闻/复盘/数据各有完整信息与动作；所有 tab 在空数据下有引导、数据缺失不编造、刷新不阻塞聊天、320px 无横向溢出；不依赖 MCP Apps、不 fork pi-web。
 
 ---
 
