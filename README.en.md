@@ -22,10 +22,10 @@ The long-term goal: make the trader's *research judgment* — theses, evidence, 
 | # | Capability | v0.2.2 | Target release |
 |---|---|---|---|
 | 1 | Remember what you're thinking | ✅ v0.2.0 information classification/index core: SQLite research DB + event/thesis/evidence/prediction + cross-session context | v0.2.1+ experiments/decisions/verification |
-| 2 | Continuously observe the market | manual/one-click data update, real-time quotes, public news-source table | v0.3.0 collector/event dedupe; v0.3.2 interpretation/push; v0.5.0 macro/weather/event data |
-| 3 | Detect which changes affect your judgment | — | v0.3.0 rules/inbox; v0.3.2 proactive push; v0.4.0 deep-research triggers |
-| 4 | Research autonomously, find supporting & opposing evidence | ✅ AI can call market tools, AKShare MCP, web search, Office skills | v0.4.0 deep research/event study + evidence snapshots; v0.4.1 topic knowledge compilation |
-| 5 | Test past judgments against future market performance | ✅ v0.2.2 no-lookahead `verify.py` settlement + free-form decision records + raw stats; strategy backtesting available | v0.6.1 review feedback |
+| 2 | Continuously observe the market | manual/one-click data update, real-time quotes, public news-source table | v0.5.0 candidate filter + model judgment + inbox (with minimal series/events entry) |
+| 3 | Detect which changes affect your judgment | — | v0.5.0 candidate dedupe/threshold + model fresh-session judgment; v0.6.0 research principles |
+| 4 | Research autonomously, find supporting & opposing evidence | ✅ AI can call market tools, AKShare MCP, web search, Office skills | v0.6.0 deep-research principles + topic summary (traceable evidence) |
+| 5 | Test past judgments against future market performance | ✅ v0.2.2 no-lookahead `verify.py` settlement + free-form decision records + raw stats; strategy backtesting available | v0.7.0 continuous calibration feedback |
 
 The goal is not to store chat logs, but to accumulate reusable thesis versions, sourced evidence, settleable predictions, outcomes, and compiled topic knowledge so each session builds on the last.
 
@@ -116,30 +116,24 @@ tests/            unit tests
 
 **Platforms?** Windows 10/11 x64 installer for v0.1.1; core Python scripts can run on macOS/Linux from source.
 
-**Are the five capabilities all usable now?** v0.1.2 covers #4 (autonomous tool-using research) plus data/backtest/AI workspace. #1–#3 and #5 arrive through v0.2.0 classification/index core, v0.2.1 light-structure experiments, v0.2.2 deterministic verification/free-form decisions/stats, v0.3.0–v0.3.2 observation/three pages/push, v0.4.0–v0.4.1 deep research/topics, v0.5.0–v0.5.1 domain data/recipes and v0.6.0–v0.6.1 knowledge fusion/calibration. Feature-level plan: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
+**Are the five capabilities all usable now?** v0.2.2 covers #1 (memory), #4 (autonomous tool-using research) plus data/backtest/AI workspace and light-structure experiments/verification. Next: v0.2.3 foundation hardening, v0.3.0 universal primitives, v0.4.0 one-page workbench UI, validation checkpoint, v0.5.0 tracking/inbox, v0.6.0 deep research/topics, v0.7.0 continuous calibration. Feature-level plan: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
 
 ## Roadmap
 
-**Feature-level review document: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)** (review and confirm item by item). Version summary:
+**Feature-level review document: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)** (review and confirm item by item). After v0.2.2 the new plan applies:
 
-- **v0.1.2 (current baseline)** — reproducible research workbench: data lake, `ensure`, vn.py backtest, pi/pi-web, market tools and panels.
-- **v0.2.0 (current)** — research information classification and index core (SQLite-first, implemented): `data/research.db`, `scripts/research.py`, `/research` panel and `research-memory` skill; `data/research.db` schema v1 (observation / event / evidence / thesis+version / run / prediction / outcome / decision / job / link), FTS5, migrations and backup basics; evidence snapshots (URL/fetched_at/sha256); unified time fields; event/reprint dedupe; `scripts/research.py` (ingest/classify/search/thesis/context/ingest-session/due); Context Builder v1; session distillation; pi `research` extension + `/research` panel; one-way Markdown export.
-- **v0.2.1** ✅ — research experiments and hypothesis branches (light structure, model-led): optional parent/child theses; `run` audit records (model decides `spec_json`; auto-captured data manifest/results/commands); `experiment_create/update/list/show/compare`; optional `run_backtest.py` experiment recording; editable `research-method` skill (guidance, not hardcoded workflow); free-form typed links; failed/negative results searchable; optional stats helpers (not a hard gate).
-- **v0.2.2** ✅ — verification, decision records and calibration (light structure): `verify.py` deterministically settles using only post-prediction data; free-form decision records with any role/count (no mandatory four roles); optional opportunity/shadow tracking; raw stats tools; editable `research-review` skill for model-generated reviews; results connected to context.
-- **v0.2.3** — pi-web workbench UI and market widgets: unified `scripts/ui_data.py`; `/today` PanelHeader + MarketStrip (chips/red-up-green-down/sparkline/number transitions) + WatchTable + TodayAgenda + ResearchSearch (cmdk pattern); `/review` ReviewMiniStats + MiniCalendar; pi-web theme tokens/320px responsive/self-contained TS+CSS in sandboxed cards; no pi-web fork.
-- **v0.3.0** — proactive observation engine: lightweight resident Python collector (no LLM) plus `--once`; configurable polling for news/announcements/bars/close tasks; source health monitoring; rule engine (keyword/symbol/threshold/event/indicator); job scheduling/retries; inbox, dedupe/cooldown/quiet hours; sleep catch-up with recorded delay.
-- **v0.3.1** — in-app reminders and inbox integration: builds on v0.2.3 UI; `/inbox` unread/read/ignore/ask AI; collector inbox connected to `session_start` reminders and `before_agent_start` injection; panel polling/throttling; collector status/latency display.
-- **v0.3.2** — event interpretation and proactive push: LLM interpretation only for rule hits (record model/prompt/token/time); `notify.py` supporting inbox, Windows Toast, generic Webhook, optional SMTP; `info/review/urgent` priority; only urgent triggers OS notification; 15:35 daily digest; snooze/quiet/cooldown.
-- **v0.4.0** — deep research and event study: `deep-research` / `event-study` skills; internal context → external search → opposing/alternative evidence → evidence snapshots → charts/reports (Markdown/docx/pptx); two-stage blind historical event selection; dynamic supply-chain transmission (event→asset, versioned/confidence).
-- **v0.4.1** — topic knowledge compilation and supply-chain knowledge base: `scripts/wiki.py` exports `research/topics/` one-way from SQLite (transmission chains/historical cases/indicators/invalidation/open questions); evidence traceability checks; typed links relation table and optional graph view; topic monitors.
-- **v0.5.0** — domain data expansion: `data/series/` (macro/weather/positions/industry indicators) and `data/events/` (FOMC/data releases/weather events); Provider contract; optional FRED, NOAA/NASA POWER, government/exchange calendars.
-- **v0.5.1** — scenario recipes and continuous tracking: Fed rate cycle, El Niño and agricultural commodities; topic/data/monitor/report templates; continuous tracking with threshold-triggered alerts or deep research.
-- **v0.6.0** — cross-session knowledge fusion: Context Builder v2 cross-session/topic/event recall, output inherit/revise/overturn/new + conflicts + evidence; historical analogues; topic auto-update; optional local embeddings/relation graph when FTS is insufficient.
-- **v0.6.1** — calibration feedback and asset metrics: calibration by confidence/asset/theme/event type; review conclusions/invalidation/transmission chains written back to topic/playbook; reuse metrics and AI-vs-human value statistics.
-- **v0.7.0** — asset governance and release: schema migrations, backup/restore/export, stable CLI/API, Provider/Notifier plugin interfaces, docs/English README/installer release.
-- **v1.0.0** — stable research asset platform: full loop memory → observation → reminders → deep research → experiments/verification → review feedback.
-
-See [docs/roadmap.md](docs/roadmap.md), [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) and [docs/research-ledger.md](docs/research-ledger.md).
+- **v0.1.2** — reproducible research workbench: data lake, `ensure`, vn.py backtest, pi/pi-web, market tools and panels.
+- **v0.2.0** ✅ — research information classification/index core (SQLite-first): `research.db` schema v1, event/reprint dedupe, versioned theses/evidence/predictions, Context Builder, session distillation, `/research` panel.
+- **v0.2.1** ✅ — research experiments and hypothesis branches (light structure, model-led): optional parent/child theses, `run` audit records (free spec), `experiment_*`, `run_backtest.py --record-experiment`, `research-method` skill.
+- **v0.2.2** ✅ — verification, free-form decisions and calibration (light structure): deterministic no-lookahead `verify.py`, free decisions, optional opportunity, `stats`, `research-review` skill, schema v2.
+- **v0.2.3** — foundation hardening: research skill freedom checklist (triggers/common knowledge/default choice/escape hatch) and configurable market-data fallback chain (actual source recorded and validated).
+- **v0.3.0** — universal primitives: `record(kind,payload)` with per-kind validation, `query(text,filters)`, `market`/`web`/`exec` taxonomy, `record(kind="monitor")` subscription entry, backwards-compatible CLI.
+- **v0.4.0** — one-page workbench UI (pi-web `claim-ui` first): top market glance (watchlist/key symbols + sparkline + red-up-green-down), middle unified query timeline, bottom input to trigger record/chat; panel K-line; watchlist >8 split/scroll cards; news/research dynamic cards; `scripts/ui_data.py`; MCP Apps evaluation only (no hard switch). Design: [docs/UI_DESIGN.md](docs/UI_DESIGN.md).
+- **Validation checkpoint** — use v0.2.3–v0.4.0 for at least a full quarter; review real hit rate/calibration via `stats`/`verify.py` (suggest ≥20 settled predictions across ≥3 symbols/themes); do not start v0.5.0 without preliminary evidence.
+- **v0.5.0** — continuous tracking (candidate filter + model judgment): filter layer (channels.tsv/thresholds/dedupe/cooldown + minimal series/events), judgment layer (scheduled fresh session reads candidates + `query` history, writes `research.db`), inbox only (no multi-channel push); visible workbench + `session_start` reminder; no scenario templates.
+- **v0.6.0** — deep research & topic sedimentation: principle-based deep-research skill (counter-evidence/alternatives/traceable sources/state uncertainty/blind historical selection); topic summaries as natural research output (no standalone wiki compiler); cross-session recall folded into `query`.
+- **v0.7.0 (continuous)** — calibration feedback: reuse `stats`/`experiment_stats`, calibration by confidence/symbol/theme; review conclusions written back to topic summary after user confirmation.
+- **Deferred** — asset governance/release and v1.0: wait until the bets are validated.
 
 ## Disclaimer
 

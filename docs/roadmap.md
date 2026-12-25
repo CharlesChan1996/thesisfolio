@@ -2,46 +2,41 @@
 
 目标：把 thesisfolio 从“AI 辅助投研执行台”升级为“可积累、可验证、可主动跟踪、可跨会话融合的研究资产工作台”。
 
-**功能点级执行主文档**：[`docs/IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md)（逐条 review / 确认后推进）。本文件只保留版本主题与验收摘要。
+**功能点级执行主文档**：[`docs/IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md)（逐条 review / 确认后推进）。本文件只保留版本主题与验收摘要；v0.2.2 之后按新版计划执行（原 v0.2.3–v0.6.x 已合并/收窄，见实施计划末尾对照表）。
 
 | 版本 | 主题 | 核心交付 | 验收标准 |
 |---|---|---|---|
-| **v0.1.2**（当前基线） | 可复现的研究执行台 | 数据正确性与复现性补丁；Parquet 数据湖；`ensure` 数据工作流；vn.py 回测；pi/pi-web 工作台；行情工具与面板；统一 thesisfolio 命名 | 导入 1m 数据 → 双均线回测可跑通；缺数据回测前报错并可自动补齐 |
-| **v0.2.0** ✅ | 研究信息分类与索引核心（SQLite-first） | `data/research.db` schema v1（observation/event/evidence/thesis+version/run/prediction/outcome/decision/job/link）、FTS5、schema 迁移与备份基础；证据快照 `research/raw/`（URL/fetched_at/sha256）；时间字段 `occurred_at/published_at/first_seen_at/analyzed_at/decided_at/tradable_at/outcome_at`；事件模型与转载去重；`scripts/research.py`（ingest/classify/search/thesis_create/revise/list/show/event_show/context/ingest-session/due）；Context Builder v1；会话沉淀；pi `research` 扩展与 `/research` 面板；Markdown 单向导出 | 用户用 AKShare 取数并录入信息后可按分类入库与检索；第二次问相关问题自动引用旧 thesis/event/evidence，明确继承/修订/推翻/新增；7 条转载归并为 1 个 event；旧版本只追加 |
-| **v0.2.1** ✅ | 研究实验与假设分支（轻结构、模型自主） | 可选父子 thesis；`run` 审计记录（模型自主决定 `spec_json`，自动捕获数据 manifest/结果/命令）；`experiment_create/update/list/show/compare`；`run_backtest.py` 可选记录实验；可编辑 `research-method` skill（提示而非硬编码流程）；自由 typed link；失败/负结果可查，可选统计辅助（非强制门禁） | 模型可自主决定拆题与实验设计并记录可复现实验；可检索/比较历史尝试；无强制 A–G 模板、固定字段或固定步骤；改 skill/prompt 不改代码即可改变研究方式 |
-| **v0.2.2** ✅ | 判断验证、决策记录与校准（轻结构） | `prediction`/`outcome`；`scripts/verify.py` 只用预测时点之后数据确定性结算（硬约束）；决策记录自由角色/任意条数（不强制四类）；可选 opportunity/影子跟踪；原始统计工具；可编辑 `research-review` skill 由模型按需生成复盘；结果接入 context | 预测可无前视结算、结果可复现；决策可自由记录；模型能读取 outcome/统计并自主生成复盘；不强制固定角色、顺序或报告模板 |
-| **v0.2.3** | pi-web 工作台 UI 与行情 Widgets | 统一 `scripts/ui_data.py`（today/watchlist/research/review 单次 JSON）；`/today` PanelHeader + MarketStrip（chips/红涨绿跌/sparkline/数字动效）+ WatchTable + TodayAgenda + ResearchSearch（cmdk 模式）；`/review` ReviewMiniStats + MiniCalendar；pi-web 主题变量/320px 响应式/无网络 sandbox 纯 TS+CSS；不 fork pi-web | 打开 `/today` 10 秒内看到重点行情/更新时间/到期事件；点击 chip/行可让 AI 分析；刷新不阻塞聊天；不引入第二套 SPA |
-| **v0.3.0** | 主动监听引擎（常驻 collector，不含 LLM） | `scripts/observe.py --daemon/--once` 轻量 Python 常驻采集（快讯 2–5 分钟、产业 15–60 分钟、公告按习惯、收盘任务）；源健康监测；规则引擎（关键词/标的/阈值/事件/指标）；`job` 调度与重试；写 `research/inbox/` 与 observations；去重/冷却/安静时段；休眠恢复补采并记录延迟；事件演化 | 关闭工作台后 collector 照常运行；新事件只生成 1 条去重 inbox；休眠恢复补采并显示延迟；无 LLM 全量调用 |
-| **v0.3.1** | 工作台内提醒与 Inbox 集成 | 承接 v0.2.3 的 UI：`/inbox` 未读列表/已读/忽略/让 AI 分析；collector inbox 接入 `session_start` 提醒与 `before_agent_start` 注入；面板轮询/节流/清理；显示 collector 状态与延迟 | collector 产生的未读项在 `/inbox` 与 `/today` 正确显示；session_start 提醒、已读/忽略可用；不影响聊天 |
-| **v0.3.2** | 事件解读与主动推送 | 仅对命中规则项调用 LLM 生成影响解读（记录模型/prompt 版本/token 成本/`analyzed_at`）；`scripts/notify.py`：inbox、Windows Toast、通用 Webhook（飞书/钉钉/企业微信）、可选 SMTP；优先级 `info/review/urgent`，仅 urgent 弹系统通知；15:35 每日跟踪摘要；snooze/已读/静音/冷却；本地 `config/notify.toml` | 工作台关闭时 urgent 能送达；普通项只进 inbox；日报生成；同事件不重复；LLM 只处理命中项 |
-| **v0.4.0** | 深度研究与事件研究 | `deep-research` / `event-study` skills：查内部 context → 外部检索（pi-web-access/aktools/官方源）→ 支持/反证/替代解释 → 证据快照 → 图表与 Markdown/docx/pptx 报告；两阶段盲选历史事件（先选案例再揭示后续走势）；动态产业链传导路径（event→asset，保留版本/置信度）；`pi-ask-user` 确认后入库 | “美联储历次加息降息影响”或“蒙古口岸事件”可产出证据快照、事件研究表、图表、报告和待确认 event/thesis 更新；无前视 |
-| **v0.4.1** | 主题知识编译与产业链知识库 | SQLite 结构化真源 + `research/topics/` 单向导出主题页（传导链/历史案例/监测指标/失效条件/开放问题）；`scripts/wiki.py` 编译/校验/冲突标注/级联更新；typed links 关系表与可选图视图（不引入 Neo4j）；主题页声明 monitors；初始主题来自旧 playbook/产业笔记 | 主题页关键事实可追溯到 evidence/raw；下一次研究能召回并引用；主题页 monitors 驱动 observe |
-| **v0.5.0** | 领域数据扩展（series / events / 官方源） | 数据湖新增 `data/series/`（宏观/天气/持仓/产业指标长表）与 `data/events/`（FOMC/数据发布/天气事件/公告），统一 `source/fetched_at/hash` 与 manifest；Provider 契约；按需接 FRED、NOAA/NASA POWER、政府/交易所日历；进入 observe/topic 规则 | 能拉取查询一条宏观/天气序列与一份事件日历；来源可追溯；被主题页/规则使用 |
-| **v0.5.1** | 场景模板与持续跟踪 | 场景配方：美联储利率周期、厄尔尼诺与农产品；包含主题页模板、数据需求、监测规则、报告模板、初始化命令；`observe.py` 持续跟踪天气/价格，阈值触发提醒或 deep research | 两个场景均可主题初始化 → 持续跟踪 → 阈值提醒 → 报告 |
-| **v0.6.0** | 跨会话知识融合 | Context Builder v2：跨会话/跨主题/跨事件召回旧观点、结果、主题页、历史事件；结构化 Research Brief（继承/修订/推翻/新增 + 冲突 + 证据）；历史相似事件/类比；主题页自动更新（可追溯/确认）；可选本地 embedding 与 SQLite 关系图（FTS 不足时）；不引入独立图数据库为必需 | 新问题自动引用旧资产并说明继承/修订/推翻/新增；能发现跨主题关联与冲突 |
-| **v0.6.1** | 校准反哺与资产指标 | 校准统计按信心/品种/主题/事件类型；复盘结论/失效条件/有效传导链写回 topic/playbook（人确认）；资产复用指标（引用次数/命中率/主题更新）；AI vs 人工 vs 基础规则价值统计；周/月资产健康报告 | 每次验证进入知识库并影响下一次判断；可衡量资产质量与 AI 实际贡献 |
-| **v0.7.0** | 资产治理与发布 | schema 版本/升级迁移；数据+研究库备份恢复导出（Parquet+SQLite+Markdown+raw）；稳定 CLI/API 与 Provider/Notifier 插件接口；文档、英文 README、Windows 安装包与发布流程；权限/密钥/隐私测试 | 换机器可完整恢复 `data + research` 资产；升级不丢历史；插件可扩展 |
-| **v1.0.0** | 稳定研究资产平台 | 记忆 → 观察 → 提醒 → 深度研究 → 实验/验证 → 复盘反哺 全闭环稳定；完整测试与可复现发布 | 新用户按文档完成“写入观点 → 跟踪 → 预测结算 → 复盘复用”完整闭环 |
+| **v0.1.2** | 可复现的研究执行台 | Parquet 数据湖、`ensure`、vn.py 回测、pi/pi-web、统一命名 | 导入 1m → 双均线回测可跑通 |
+| **v0.2.0** ✅ | 研究信息分类与索引核心（SQLite-first） | `research.db` schema v1、事件/转载去重、观点/证据/预测版本化、Context Builder、会话沉淀、`/research` 面板 | 第二次相关问题自动召回旧 thesis/event/evidence；7 条转载归并 1 个 event |
+| **v0.2.1** ✅ | 研究实验与假设分支（轻结构、模型自主） | 可选父子 thesis、`run` 审计记录（自由 spec）、`experiment_*`、`--record-experiment`、`research-method` skill | 模型自主拆题/设计实验并可检索比较；无强制模板/固定步骤 |
+| **v0.2.2** ✅ | 判断验证、决策记录与校准（轻结构） | `verify.py` 无前视确定性结算、自由 decision、可选 opportunity、`stats`、`research-review` skill、schema v2 | 预测可无前视结算；自由决策记录；模型按需生成复盘 |
+| **v0.2.3** | 基础加固：Skill 自由度检查与数据源降级 | 三个 research skill 轻量 checklist（触发词/常识/默认选择/逃生舱）；行情源按市场可配置降级链；每次下载记录实际 source 与校验口径 | 三 skill 通过检查；模拟主源超时自动降级并可在 manifest 追溯实际 source |
+| **v0.3.0** | 通用原语工具层 | `record(kind, payload)`（内部按 kind 校验）、`query(text, filters)`；`market`/`web`/`exec` 归类；`record(kind="monitor")` 订阅入口；pi 扩展薄封装；旧 CLI 兼容 | 仅用五原语完成“记录观点→检索历史→回测/验证→写入结论”；monitor 可登记；旧命令仍可用 |
+| **v0.4.0** | 一页式工作台 UI（先复用 pi-web claim-ui） | 顶部行情 glance（compact chips/表 + sparkline）；中部统一 query 时间线流；底部输入框触发 record/对话；panel 内 K 线图；自选 >8 项分屏/横向卡片；新闻/研究动态卡片流；`scripts/ui_data.py`；MCP Apps 仅做兼容性评估（默认继续 claim-ui） | 打开 panel 即见行情 glance + 时间线 + 输入框；可打开 K 线图；自选 >8 项无溢出；新 observation 可刷新；不 fork pi-web、不引入第二套 SPA |
+| **【验证检查点】** | 流程节点（非版本号） | v0.4.0 后用至少一个完整季度真实使用；看 `stats`/`verify.py` 的真实命中率与校准；建议 ≥20 条已结算预测、跨 ≥3 品种/主题 | 未满足初步证据不进入 v0.5.0；期间只修 bug/UI/数据质量 |
+| **v0.5.0** | 持续追踪（规则筛选候选 + 模型判断两层） | 筛选层（代码）：`channels.tsv`/AKShare/价格指标阈值、URL/哈希去重、冷却/安静时段、极简 `series/events` 数据入口；判断层（模型）：定时新会话、读候选 + `query` 历史上下文、写回 `research.db`；只做收件箱（不做多通道推送）；工作台可见 + `session_start` 提醒 | 关闭工作台后筛选层运行；同一事件只生成 1 条去重候选；跨多日演化正确追加同一 event；收件箱可追溯且有提醒 |
+| **v0.6.0** | 深度研究与主题沉淀 | 原则性 deep-research skill（反证/替代解释、来源可追溯、不确定就明说、历史案例先选后揭示）；主题 summary 作为研究自然产出（不建 `wiki.py` 独立编译系统）；跨会话融合并入 `query`；证据可追溯保护 | 新问题无固定模板产出带来源研究笔记；主题 summary 增量更新可追溯到 thesis/event |
+| **v0.7.0**（贯穿式） | 校准反哺 | 复用 `stats`/`experiment_stats` 按信心/品种/主题校准；复盘结论经人确认写回 topic summary 与 link | 持续运行习惯，每次预测结算后检查；无终点交付 |
+| **暂不规划** | 资产治理/发布与 v1.0 | 原 v0.7/v1.0 的治理、备份发布、稳定平台 | 前面赌注验证有效后再谈包装发布 |
 
 ## 关键依赖
 
 ```text
-v0.2.0 研究信息分类/索引核心（SQLite + FTS5 + 事件/观点/证据/预测）
-   ├── v0.2.1 研究实验/假设分支
-   ├── v0.2.2 判断验证/决策记录/校准
-   ├── v0.2.3 工作台 UI/Widgets → v0.3.1 Inbox/提醒
-   ├── v0.3.0 主动采集/监听 → v0.3.2 解读/推送
-   ├── v0.4.0 深度研究/事件研究 → v0.4.1 主题知识编译
-   └── v0.6.0 知识融合 → v0.6.1 校准反哺 → v0.7.0 治理/发布 → v1.0.0
-v0.5.0 领域数据（series/events） → v0.5.1 场景模板
+v0.2.3 基础加固（skill checklist + 数据源降级）
+   └── v0.3.0 通用原语（record/query/market/web/exec）
+          └── v0.4.0 一页式工作台 UI（claim-ui）
+                 └── 【验证检查点：≥1 季度真实使用】
+                        └── v0.5.0 持续追踪（筛选层 + 模型判断 + 收件箱）
+                               └── v0.6.0 深度研究原则 + 主题沉淀
+                                      └── v0.7.0 校准反哺（持续）
 ```
 
 ## 设计原则
 
-- 会话不是资产：原始 pi session 保留作溯源，沉淀的是 event/evidence/thesis/run/decision/outcome 与主题知识。
+- **流程留给模型，约束留给系统**：数据时间、证据溯源、版本不可覆盖、验证无前视、确定性结算由代码强制；研究流程/角色/模板放在可编辑 skill/prompt，不硬编码成固定状态机或强制模板。
+- 会话不是资产：原始 pi session 保留作溯源，沉淀的是 observation/event/evidence/thesis/run/decision/outcome 与主题 summary。
 - 数据获取统一走 AKShare / 公开源 + 现有 `data_import.py ensure`；行情 Parquet 数据湖；结构化研究记忆用 SQLite `research.db`；Markdown 仅单向导出，避免双真源。
 - 旧判断不删除：只追加版本；验证只使用预测时点之后的数据；所有时间字段保留来源与时区。
-- 规则先行：采集/去重/阈值/到期/回测/时间校验用确定性代码；LLM 只在命中后按需解读/研究，不做常驻 LLM 或自动下单。
-- 复用 pi-web：三页先用 web card/panel 验证，不另做第二套 SPA；旧本地原型（cloud-research-workbench 等）不产品化。
-- **流程留给模型，约束留给系统**：数据时间、证据溯源、版本不可覆盖、验证无前视由代码强制；研究流程/角色/模板放在可编辑 skill/prompt，不硬编码成固定状态机或强制模板。
-- 保持简洁：不预先引入 Neo4j、向量数据库、多 Agent 编排、实盘交易、多用户 SaaS。
+- 规则先行：筛选层用确定性代码，语义判断/研究交给模型；不做常驻 LLM；不接实盘、不自动下单。
+- 复用 pi-web：UI 先基于现有 `claim-ui` panel；不 fork pi-web、不引入第二套 SPA；MCP Apps 仅作评估，不作为硬依赖。
+- 保持克制：不预先引入 Neo4j、向量数据库、多 Agent 编排、多通道推送、场景模板、多用户 SaaS。
