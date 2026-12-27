@@ -1,0 +1,202 @@
+{
+  "startedAt": "2026-12-27T06:36:25.233Z",
+  "node": "v26.13.1",
+  "checks": [
+    {
+      "name": "样例 A 种子数据写入临时研究库（不触碰默认数据）",
+      "ok": true,
+      "detail": "OB-0001 / 5 bars"
+    },
+    {
+      "name": "宿主可加载 Pi SDK 并自动创建/恢复会话",
+      "ok": true,
+      "detail": "2026-12-27T06-36-36-541Z_01a2b637-233b-73bf-8a42-3486be9bdfe5.jsonl"
+    },
+    {
+      "name": "模型来自现有 Pi 设置（mock provider）",
+      "ok": true,
+      "detail": "{\"provider\":\"mock\",\"id\":\"mock-chat\",\"name\":\"Mock Chat\"}"
+    },
+    {
+      "name": "复用 thesisfolio 扩展工具（行情 + 研究）",
+      "ok": true,
+      "detail": "34 tools"
+    },
+    {
+      "name": "区分旧面板命令与可复用工具",
+      "ok": true,
+      "detail": "7 panel commands"
+    },
+    {
+      "name": "能力列表说明 MCP 状态且不影响其它能力",
+      "ok": true,
+      "detail": "{\"configured\":false,\"enabled\":false,\"servers\":[],\"note\":\"未配置 mcp.json；不影响本地工具与研究查询\"}"
+    },
+    {
+      "name": "本地资料接口读取样例 A 原件与来源时间",
+      "ok": true,
+      "detail": "2026-12-18T15:20:00+08:00"
+    },
+    {
+      "name": "本地行情接口读取样例 M0 数据与自选",
+      "ok": true,
+      "detail": "1 dataset"
+    },
+    {
+      "name": "样例资料标记为模拟，不会冒称线上来源",
+      "ok": true,
+      "detail": "simulated flag on fixture observation"
+    },
+    {
+      "name": "API 缺少本地令牌被拒绝",
+      "ok": true,
+      "detail": "HTTP 401"
+    },
+    {
+      "name": "跨源请求被拒绝",
+      "ok": true,
+      "detail": "HTTP 403"
+    },
+    {
+      "name": "页面注入本地令牌且前端不包含密钥字段",
+      "ok": true,
+      "detail": "token meta injected"
+    },
+    {
+      "name": "空问题被拒绝且不写入消息",
+      "ok": true,
+      "detail": "HTTP 400"
+    },
+    {
+      "name": "提问被宿主接受",
+      "ok": true,
+      "detail": "req-sample-a"
+    },
+    {
+      "name": "Pi SDK 流式回答样例 A 并引用原件时间与出处",
+      "ok": true,
+      "detail": "根据本地资料《本周大豆到港预估下调 8 万吨》，这份周报由国家粮油信息中心 / 港口周报于 2026-12-18 15:20:00+08:00 发布，首次获取时间 2026-12-18 15:20:08+08:00。"
+    },
+    {
+      "name": "回答保留模型来源与消息时间",
+      "ok": true,
+      "detail": "mock/mock-chat"
+    },
+    {
+      "name": "发送时固定带入选中的本地证据引用",
+      "ok": true,
+      "detail": "reference block in user message"
+    },
+    {
+      "name": "重复请求 ID 幂等：不重复执行已完成任务",
+      "ok": true,
+      "detail": "messages=2"
+    },
+    {
+      "name": "通过 Pi 会话实际调用已有行情工具与研究查询",
+      "ok": true,
+      "detail": "starts=market_data_status,research_query"
+    },
+    {
+      "name": "第二次回答可停止，界面能收到已停止状态",
+      "ok": true,
+      "detail": "last=assistant/aborted"
+    },
+    {
+      "name": "停止后保留已停止的助手记录，不继续生成",
+      "ok": true,
+      "detail": "9"
+    },
+    {
+      "name": "危险工具调用触发前端确认框",
+      "ok": true,
+      "detail": "确认工具调用"
+    },
+    {
+      "name": "确认后工具真实执行并返回结果（默认折叠日志）",
+      "ok": true,
+      "detail": "confirm-ok\n"
+    },
+    {
+      "name": "模型失败后展示错误状态且会话仍可用",
+      "ok": true,
+      "detail": "500: {\"message\":\"mock upstream failure for acceptance\"}"
+    },
+    {
+      "name": "失败后可重试并成功继续同一会话",
+      "ok": true,
+      "detail": "done"
+    },
+    {
+      "name": "关闭工作台再打开可恢复同一会话",
+      "ok": true,
+      "detail": "4c4b79c7998c3007 / 17"
+    },
+    {
+      "name": "恢复后继续原话题，追加到同一会话",
+      "ok": true,
+      "detail": "messages 17 -> 19"
+    },
+    {
+      "name": "同一会话第二个窗口只读，避免双写",
+      "ok": true,
+      "detail": "同一会话已在另一个窗口/进程打开（PID 40000）；当前只读展示，不写入、不改动原文件"
+    },
+    {
+      "name": "旧会话样本打开：展示分支、历史工具结果与缺失附件",
+      "ok": true,
+      "detail": "branchPoints=1"
+    },
+    {
+      "name": "打开旧会话不改动原文件",
+      "ok": true,
+      "detail": "sha256 unchanged"
+    },
+    {
+      "name": "不兼容版本会话只读展示，不迁移不截断",
+      "ok": true,
+      "detail": "会话版本 v4 高于当前支撑版本 v3"
+    },
+    {
+      "name": "旧版 v2 会话在副本打开，原文件保持不变",
+      "ok": true,
+      "detail": "旧版 v2 会话已在副本打开；原文件未修改"
+    },
+    {
+      "name": "未配置模型时仍可阅读本地资料与行情",
+      "ok": true,
+      "detail": "null"
+    },
+    {
+      "name": "未配置模型时提问被明确拒绝，不伪造成回答",
+      "ok": true,
+      "detail": "尚未配置可用模型；仍可阅读本地资料，配置模型后再提问。"
+    },
+    {
+      "name": "缺失可选包只记录警告，其它工具仍加载",
+      "ok": true,
+      "detail": "errors=2"
+    },
+    {
+      "name": "缺失 MCP 命令只说明受影响能力，其余仍可用",
+      "ok": true,
+      "detail": "部分 MCP 服务器当前不可用：missing（找不到命令：definitely-not-a-real-command-xyz）；其余本地工具与研究查询不受影响"
+    }
+  ],
+  "baseline": {
+    "oldDataCommandMs": 2224,
+    "oldResearchQueryMs": 302,
+    "oldDatasets": 1,
+    "oldResearchMatches": 2,
+    "note": "v0.4.0 需要分别调用 ui_data.py data 与 research.py query，并人工衔接；新工作台一次 /api/materials 返回资料与行情。",
+    "newMaterialsMs": 1908
+  },
+  "finishedAt": "2026-12-27T06:37:08.200Z",
+  "passed": true,
+  "summary": "36/36 checks passed",
+  "environment": {
+    "python": "python.exe",
+    "mockRequests": 9,
+    "piSdk": "local Pi SDK"
+  }
+}

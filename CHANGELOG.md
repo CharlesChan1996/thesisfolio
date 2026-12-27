@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.4.1 内部试用] - 2026-12-27
+
+Pi SDK 驱动的最小投研工作台（内部试用；旧版 pi-web 仍是默认入口，未发布安装包）。
+
+### 新增
+- **本地宿主与安全边界**：`workbench/server.mjs` 仅绑定 `127.0.0.1`，Host/Origin/随机本地令牌校验、CSP，固定 API 无任意命令执行；前端不接触模型 Key。
+- **Pi SDK 会话引擎**：`workbench/lib/pi-runtime.mjs` 复用现有模型设置、`pi/thesisfolio` 扩展/skills 与 Python 入口；支持流式事件、工具确认/选择/输入、停止、失败重试、幂等请求 ID、SSE 事件重放。
+- **研究页界面**：`workbench/public/` 暗色原型风格；本地资料只读预览/引用、对话流式回答、工具日志折叠、会话切换/新建、能力抽屉、本地行情摘要；未配置模型/断网仍可读本地资料。
+- **会话保护**：同一会话文件锁，第二写入者自动只读并返回旧版入口；旧版缺元数据会话在 `data/workbench/compat-copies/` 副本打开；不兼容版本只读展示；原文件不改动。
+- **本地资料接口**：`scripts/workbench_data.py`（`materials` 只读；`seed-demo` 写显式临时目录）；`fixtures/v0.4.1/` 样例 A 周报、M0 日线、自选、带分支/工具结果/缺失附件的旧会话。
+- **试用启动器**：`scripts/launch_workbench.py`、`启动研究工作台（试用）.cmd`；旧 `启动量化工作台.cmd` 未改。
+- **文档与验收**：`docs/workbench-trial.md`（基线对照、兼容性、失败样例、回退）；`workbench/acceptance.mjs` 离线验收（真实 Pi SDK + mock OpenAI-compatible 模型）；`tests/test_workbench_v041.py`、`workbench/tests/unit.test.mjs`、`fixtures/v0.4.1/acceptance_report.json`。
+
+### 验收
+- `python -m pytest tests -q`：**52 passed**（原有 47 + 新工作台 5）。
+- `node workbench/acceptance.mjs`：**36/36 passed**（样例 A 流式回答、停止、工具确认、失败重试、重启恢复、只读锁、旧会话保护、无模型离线、能力列表与请求安全）。
+- 真实模型冒烟（本机 DeepSeek 临时配置）：样例 A 回答与原件时间/出处一致；未保存任何 Key。
+
+### 遗留
+- 四屏（数据/新闻/行情/研究）统一布局与全局草稿属于 v0.4.2。
+- 旧面板命令在新工作台标记为依赖旧面板；MCP 真实服务器连接需有可用服务时再做人工验证。
+- 普通 Pi + 文件目录的完整人工对照按计划在 v0.4.9 重跑。
+
 ## [0.4.0] - 2026-12-23
 
 默认安装的右侧多 Tab 研究面板（pi-web `claim-ui` panel）。

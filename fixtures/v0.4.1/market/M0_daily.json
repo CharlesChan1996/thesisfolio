@@ -1,0 +1,7 @@
+[
+  {"datetime": "2026-12-14", "open_price": 2820, "high_price": 2838, "low_price": 2812, "close_price": 2830, "volume": 312000, "turnover": 0, "open_interest": 0},
+  {"datetime": "2026-12-15", "open_price": 2831, "high_price": 2850, "low_price": 2826, "close_price": 2842, "volume": 328000, "turnover": 0, "open_interest": 0},
+  {"datetime": "2026-12-16", "open_price": 2843, "high_price": 2858, "low_price": 2835, "close_price": 2848, "volume": 301000, "turnover": 0, "open_interest": 0},
+  {"datetime": "2026-12-17", "open_price": 2848, "high_price": 2860, "low_price": 2840, "close_price": 2855, "volume": 295000, "turnover": 0, "open_interest": 0},
+  {"datetime": "2026-12-18", "open_price": 2855, "high_price": 2872, "low_price": 2849, "close_price": 2864, "volume": 418000, "turnover": 0, "open_interest": 0}
+]

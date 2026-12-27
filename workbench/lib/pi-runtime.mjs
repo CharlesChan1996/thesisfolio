@@ -1,0 +1,905 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { pathToFileURL } from 'node:url';
+import { sha1, truncate, parseJsonl, readSessionHeader, pidAlive, sumChildren, ensureDir } from './util.mjs';
+import { serializeMessage, parseReadOnlySession } from './session-snapshot.mjs';
+
+const execFileAsync = promisify(execFile);
+
+export const PANEL_COMMANDS = new Set(['today', 'watchlist', 'research', 'notes', 'news', 'review', 'data']);
+export const DANGEROUS_TOOLS = new Set(['bash', 'powershell', 'write', 'edit']);
+const MAX_PROMPT_CHARS = 30000;
+const MAX_REF_CHARS = 10000;
+
+export class WorkbenchError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export async function resolvePiSdk({ root, sdkPath }) {
+  const candidates = [];
+  if (sdkPath) candidates.push(sdkPath);
+  if (process.env.THESISFOLIO_PI_SDK) candidates.push(process.env.THESISFOLIO_PI_SDK);
+  if (process.env.PI_SDK_PATH) candidates.push(process.env.PI_SDK_PATH);
+  if (root) candidates.push(path.join(root, 'runtime', 'pi-web', 'node_modules', '@earendil-works', 'pi-coding-agent', 'dist', 'index.js'));
+  candidates.push(path.join(process.cwd(), 'node_modules', '@earendil-works', 'pi-coding-agent', 'dist', 'index.js'));
+  for (const c of candidates) {
+    if (!c) continue;
+    const resolved = path.resolve(c);
+    if (fs.existsSync(resolved)) {
+      return await import(pathToFileURL(resolved).href);
+    }
+  }
+  throw new Error('找不到 Pi SDK（@earendil-works/pi-coding-agent）。安装包应使用 runtime/pi-web/node_modules；开发环境可设置 THESISFOLIO_PI_SDK 指向 dist/index.js。');
+}
+
+function pythonFallback(root) {
+  const env = process.env.THESISFOLIO_PYTHON || process.env.QS_PYTHON;
+  if (env) return env;
+  const win = path.join(root, 'python', 'python.exe');
+  if (process.platform === 'win32' && fs.existsSync(win)) return win;
+  const nix = path.join(root, 'python', 'bin', 'python3');
+  if (fs.existsSync(nix)) return nix;
+  return process.platform === 'win32' ? 'python' : 'python3';
+}
+
+function sseToolArgs(args) {
+  try { return truncate(JSON.stringify(args ?? {}), 600); }
+  catch { return '{}'; }
+}
+
+export class PiRuntime {
+  constructor(options = {}) {
+    this.root = path.resolve(options.root || process.cwd());
+    this.cwd = path.resolve(options.cwd || this.root);
+    this.agentDir = path.resolve(options.agentDir || process.env.PI_CODING_AGENT_DIR || path.join(this.root, 'pi-agent'));
+    this.sessionDir = options.sessionDir ? path.resolve(options.sessionDir) : (process.env.PI_CODING_AGENT_SESSION_DIR || undefined);
+    this.dataDir = path.resolve(options.dataDir || process.env.THESISFOLIO_DATA_DIR || path.join(this.root, 'data'));
+    this.researchDir = path.resolve(options.researchDir || process.env.THESISFOLIO_RESEARCH_DIR || path.join(this.root, 'research'));
+    this.python = options.python || pythonFallback(this.root);
+    this.sdkPath = options.sdkPath || null;
+    this.extraExtensionPaths = options.extraExtensionPaths || [];
+    this.legacyUrl = options.legacyUrl || process.env.THESISFOLIO_LEGACY_URL || 'http://127.0.0.1:30141';
+    this.requireToolConfirm = options.requireToolConfirm !== false;
+    this.useMcp = options.mcp;
+    this.listeners = new Set();
+    this.events = [];
+    this.seq = 0;
+    this.pendingDialogs = new Map();
+    this.requests = new Map();
+    this.extensionErrors = [];
+    this.runtimeNotices = [];
+    this.packageNotices = [];
+    this.active = null;
+    this.sessionInfos = new Map();
+    this.sdk = null;
+    this.resourceLoader = null;
+    this.mcpConfig = null;
+  }
+
+  onEvent(listener) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  emit(type, payload = {}) {
+    const ev = { seq: ++this.seq, ts: new Date().toISOString(), type, ...payload };
+    this.events.push(ev);
+    if (this.events.length > 3000) this.events.splice(0, this.events.length - 3000);
+    for (const listener of [...this.listeners]) {
+      try { listener(ev); } catch { /* listener 失败不影响宿主 */ }
+    }
+    return ev;
+  }
+
+  eventsAfter(after = 0) {
+    const n = Number(after) || 0;
+    return this.events.filter((e) => e.seq > n);
+  }
+
+  _setEnv() {
+    process.env.PI_CODING_AGENT_DIR = this.agentDir;
+    process.env.THESISFOLIO_ROOT = this.root;
+    process.env.THESISFOLIO_PYTHON = this.python;
+    process.env.THESISFOLIO_DATA_DIR = this.dataDir;
+    process.env.THESISFOLIO_RESEARCH_DIR = this.researchDir;
+    if (this.sessionDir) process.env.PI_CODING_AGENT_SESSION_DIR = this.sessionDir;
+    process.env.PYTHONUTF8 = '1';
+    process.env.PYTHONIOENCODING = 'utf-8';
+  }
+
+  async init() {
+    this._setEnv();
+    this.sdk = await resolvePiSdk({ root: this.root, sdkPath: this.sdkPath });
+    const factories = [];
+    if (this.requireToolConfirm) {
+      factories.push((pi) => {
+        pi.on('tool_call', async (event, ctx) => {
+          if (!event?.toolName || !DANGEROUS_TOOLS.has(event.toolName)) return undefined;
+          const ok = await ctx.ui.confirm(
+            '确认工具调用',
+            `研究助手请求使用 ${event.toolName}：${sseToolArgs(event.input ?? event.args)}`,
+          );
+          if (!ok) return { block: true, reason: '用户拒绝了本次工具调用' };
+          return undefined;
+        });
+      });
+    }
+
+    const mcpPath = path.join(this.agentDir, 'mcp.json');
+    let mcpEnabled = false;
+    if (this.useMcp !== false && fs.existsSync(mcpPath)) {
+      try {
+        const cfg = JSON.parse(fs.readFileSync(mcpPath, 'utf8'));
+        const serverMap = cfg?.mcpServers && typeof cfg.mcpServers === 'object' ? cfg.mcpServers : {};
+        const servers = Object.keys(serverMap);
+        const unavailable = [];
+        for (const name of servers) {
+          const command = serverMap[name]?.command;
+          if (command && !this._commandExists(String(command))) {
+            unavailable.push(`${name}（找不到命令：${command}）`);
+          }
+        }
+        this.mcpConfig = { configured: true, path: 'mcp.json', servers, unavailable };
+        if (unavailable.length) {
+          this.mcpConfig.note = `部分 MCP 服务器当前不可用：${unavailable.join('、')}；其余本地工具与研究查询不受影响`;
+          this.mcpConfig.warning = this.mcpConfig.note;
+        }
+        if (servers.length && typeof this.sdk.createMcpExtension === 'function') {
+          factories.push(this.sdk.createMcpExtension());
+          mcpEnabled = true;
+        } else {
+          this.mcpConfig = { ...this.mcpConfig, error: 'Pi SDK 未提供 MCP 扩展或配置为空' };
+        }
+      } catch (e) {
+        this.mcpConfig = { configured: true, error: `mcp.json 无法解析：${e.message}`, servers: [] };
+      }
+    } else if (this.useMcp === false) {
+      this.mcpConfig = { configured: fs.existsSync(mcpPath), enabled: false, note: 'MCP 已通过配置/参数禁用' };
+    } else {
+      this.mcpConfig = { configured: false, enabled: false, servers: [], note: '未配置 mcp.json；不影响本地工具与研究查询' };
+    }
+    if (this.mcpConfig && mcpEnabled) this.mcpConfig.enabled = true;
+    this.packageNotices = this._missingPackageNotices();
+
+    this.resourceLoader = new this.sdk.DefaultResourceLoader({
+      cwd: this.cwd,
+      agentDir: this.agentDir,
+      extensionFactories: factories,
+      additionalExtensionPaths: this.extraExtensionPaths,
+    });
+    try {
+      await this.resourceLoader.reload();
+    } catch (e) {
+      this.runtimeNotices.push(`资源加载部分失败：${e.message}`);
+    }
+
+    this.uiContext = this._makeUiContext();
+    const sessions = await this.listSessions();
+    if (sessions.length) {
+      const latest = sessions[0];
+      await this.openSession(latest.key);
+    } else {
+      await this.newSession();
+    }
+    return this;
+  }
+
+  _makeUiContext() {
+    const noop = () => {};
+    return {
+      select: (title, options, opts) => this._requestDialog({ kind: 'select', title, options: [...(options || [])], opts }),
+      confirm: (title, message, opts) => this._requestDialog({ kind: 'confirm', title, message: String(message ?? ''), opts }),
+      input: (title, placeholder, opts) => this._requestDialog({ kind: 'input', title, placeholder: placeholder || '', opts }),
+      editor: (title, prefill) => this._requestDialog({ kind: 'editor', title, value: prefill || '', opts: {} }),
+      notify: (message, type = 'info') => this.emit('notice', { level: type, message: String(message ?? ''), at: new Date().toISOString() }),
+      onTerminalInput: () => () => {},
+      setStatus: noop, setWorkingMessage: noop, setWorkingVisible: noop, setWorkingIndicator: noop,
+      setHiddenThinkingLabel: noop, setWidget: noop, setFooter: noop, setHeader: noop, setTitle: noop,
+      custom: async () => undefined,
+      pasteToEditor: noop, setEditorText: noop, getEditorText: () => '',
+    };
+  }
+
+  _requestDialog({ kind, title, message = '', options = [], placeholder = '', value = '', opts = {} }) {
+    const id = `dlg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    return new Promise((resolve) => {
+      let timer = null;
+      const finish = (result, { silent = false } = {}) => {
+        const entry = this.pendingDialogs.get(id);
+        if (!entry) return;
+        this.pendingDialogs.delete(id);
+        if (timer) clearTimeout(timer);
+        if (opts?.signal) opts.signal.removeEventListener?.('abort', onAbort);
+        if (!silent) {
+          this.emit('dialog_resolved', { dialogId: id, result: result === undefined ? null : result });
+        }
+        resolve(result);
+      };
+      const onAbort = () => finish(kind === 'confirm' ? false : undefined);
+      if (opts?.signal) {
+        if (opts.signal.aborted) return resolve(kind === 'confirm' ? false : undefined);
+        opts.signal.addEventListener('abort', onAbort, { once: true });
+      }
+      if (opts?.timeout && Number(opts.timeout) > 0) {
+        timer = setTimeout(() => finish(kind === 'confirm' ? false : undefined), Number(opts.timeout));
+      }
+      this.pendingDialogs.set(id, { id, kind, title, message, options, placeholder, value, finish, createdAt: new Date().toISOString() });
+      this.emit('dialog', {
+        dialog: { id, kind, title, message, options, placeholder, value, createdAt: new Date().toISOString() },
+      });
+    });
+  }
+
+  resolveDialog(id, payload = {}) {
+    const entry = this.pendingDialogs.get(String(id || ''));
+    if (!entry) throw new WorkbenchError(404, 'dialog_not_found', '该确认框已失效或已处理');
+    if (entry.kind === 'confirm') {
+      const result = payload.approved === true || payload.approved === 'true';
+      entry.finish(result);
+      return { ok: true };
+    }
+    if (entry.kind === 'select' || entry.kind === 'input' || entry.kind === 'editor') {
+      const result = payload.value === undefined || payload.value === null ? undefined : String(payload.value);
+      entry.finish(result);
+      return { ok: true };
+    }
+    const result = payload.value === undefined || payload.value === null ? undefined : String(payload.value);
+    entry.finish(result);
+    return { ok: true };
+  }
+
+  _lockInfo(sessionPath) {
+    const dir = path.join(this.dataDir, 'workbench', 'locks');
+    const file = path.join(dir, `${sha1(path.resolve(sessionPath))}.lock`);
+    return { dir, file };
+  }
+
+  _lockOwner(sessionPath) {
+    const { file } = this._lockInfo(sessionPath);
+    if (!fs.existsSync(file)) return null;
+    try {
+      const owner = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (owner?.pid && pidAlive(Number(owner.pid))) return owner;
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  isLocked(sessionPath) {
+    return !!this._lockOwner(sessionPath);
+  }
+
+  _acquireLock(sessionPath) {
+    const { dir, file } = this._lockInfo(sessionPath);
+    ensureDir(dir);
+    const payload = JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), session: path.basename(sessionPath) });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const fd = fs.openSync(file, 'wx');
+        fs.writeFileSync(fd, payload, 'utf8');
+        fs.closeSync(fd);
+        return { ok: true, file, release: () => this._releaseLockFile(file) };
+      } catch (e) {
+        if (e?.code !== 'EEXIST') return { ok: false, error: e.message };
+        const owner = this._lockOwner(sessionPath);
+        if (owner) return { ok: false, owner };
+        try { fs.unlinkSync(file); } catch { /* ignore */ }
+      }
+    }
+    return { ok: false, owner: this._lockOwner(sessionPath) };
+  }
+
+  _releaseLockFile(file) {
+    try {
+      if (!file || !fs.existsSync(file)) return;
+      const owner = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (owner?.pid === process.pid) fs.unlinkSync(file);
+    } catch { /* ignore */ }
+  }
+
+  _releaseActive() {
+    if (!this.active) return;
+    const prev = this.active;
+    this.active = null;
+    try {
+      for (const d of [...this.pendingDialogs.values()]) d.finish(d.kind === 'confirm' ? false : undefined, { silent: true });
+      this.pendingDialogs.clear();
+    } catch { /* ignore */ }
+    try { prev.unsubscribe?.(); } catch { /* ignore */ }
+    try { prev.session?.dispose(); } catch { /* ignore */ }
+    try { prev.lock?.release?.(); } catch { /* ignore */ }
+  }
+
+  async listSessions() {
+    let infos = [];
+    try {
+      infos = await this.sdk.SessionManager.list(this.cwd, this.sessionDir);
+    } catch (e) {
+      this.runtimeNotices.push(`会话列表读取失败：${e.message}`);
+      infos = [];
+    }
+    this.sessionInfos = new Map();
+    const out = [];
+    for (const info of infos) {
+      const key = sha1(path.resolve(info.path)).slice(0, 16);
+      this.sessionInfos.set(key, info.path);
+      const owner = this._lockOwner(info.path);
+      out.push({
+        key,
+        id: info.id,
+        name: info.name || '',
+        firstMessage: truncate(info.firstMessage || '', 90),
+        messageCount: info.messageCount || 0,
+        cwd: info.cwd || '',
+        created: info.created instanceof Date ? info.created.toISOString() : info.created,
+        modified: info.modified instanceof Date ? info.modified.toISOString() : info.modified,
+        locked: !!owner,
+        current: this.active?.key === key,
+        readOnly: !!owner || (this.active?.key === key ? !!this.active.readOnly : false),
+      });
+    }
+    out.sort((a, b) => String(b.modified || '').localeCompare(String(a.modified || '')));
+    return out;
+  }
+
+  _commandExists(command) {
+    if (!command) return false;
+    if (path.isAbsolute(command) || command.includes('/') || command.includes('\\')) return fs.existsSync(command);
+    const pathDirs = String(process.env.PATH || '').split(path.delimiter).filter(Boolean);
+    const exts = process.platform === 'win32'
+      ? String(process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
+      : [''];
+    for (const dir of pathDirs) {
+      for (const ext of exts) {
+        const candidate = path.join(dir, command + ext);
+        try { if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return true; } catch { /* ignore */ }
+      }
+      if (process.platform !== 'win32') {
+        try { if (fs.existsSync(path.join(dir, command))) return true; } catch { /* ignore */ }
+      }
+    }
+    return false;
+  }
+
+  _missingPackageNotices() {
+    const notices = [];
+    try {
+      const settingsFile = path.join(this.agentDir, 'settings.json');
+      if (!fs.existsSync(settingsFile)) return notices;
+      const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
+      for (const pkg of Array.isArray(settings.packages) ? settings.packages : []) {
+        let spec = pkg;
+        if (spec && typeof spec === 'object') spec = spec.source || spec.path || spec.name || '';
+        spec = String(spec || '').trim();
+        if (!spec) continue;
+        if (spec.startsWith('.') || path.isAbsolute(spec)) {
+          const resolved = path.isAbsolute(spec) ? spec : path.resolve(this.agentDir, spec);
+          if (!fs.existsSync(resolved)) {
+            notices.push(`可选包缺失：${spec}（${resolved}）；其余扩展、工具与研究查询继续可用`);
+          }
+        }
+      }
+    } catch (e) {
+      notices.push(`settings.json 读取提示：${e.message}`);
+    }
+    return notices;
+  }
+
+  _needsCompatCopy(sessionPath, version) {
+    if (version < 3) return true;
+    try {
+      const entries = parseJsonl(sessionPath);
+      return !entries.some((e) => e && e.type === 'thinking_level_change');
+    } catch {
+      return false;
+    }
+  }
+
+  _modelInfo(session) {
+    const m = session?.model;
+    if (!m || !m.id || m.id === 'unknown' || m.provider === 'unknown') return null;
+    return { provider: m.provider, id: m.id, name: m.name || m.id };
+  }
+
+  _capabilities(session = null) {
+    const tools = new Map();
+    const commands = new Map();
+    const errors = [];
+    const warnings = [];
+    let extResult = null;
+    try { extResult = this.resourceLoader?.getExtensions?.() || null; } catch { /* ignore */ }
+    for (const ext of extResult?.extensions || []) {
+      for (const [name, reg] of ext.tools || []) {
+        tools.set(name, {
+          name,
+          description: reg?.definition?.description || reg?.description || '',
+          source: path.basename(ext.path || ''),
+        });
+      }
+      for (const [name, reg] of ext.commands || []) {
+        commands.set(name, {
+          name,
+          description: reg?.description || '',
+          source: path.basename(ext.path || ''),
+          panelDependent: PANEL_COMMANDS.has(name),
+          available: !PANEL_COMMANDS.has(name),
+          note: PANEL_COMMANDS.has(name) ? '依赖旧 pi-web 面板，新工作台 v0.4.2+ 再接入' : '',
+        });
+      }
+    }
+    if (extResult?.errors) errors.push(...extResult.errors.map((e) => `${path.basename(e.path || '')}: ${e.error}`));
+    if (extResult?.warnings) warnings.push(...extResult.warnings.map((e) => `${path.basename(e.path || '')}: ${e.warning}`));
+    try {
+      const skillsResult = this.resourceLoader?.getSkills?.();
+      for (const s of skillsResult?.skills || []) {
+        tools.set(`skill:${s.name}`, { name: `skill:${s.name}`, description: s.description || '', source: 'skill', kind: 'skill' });
+      }
+    } catch { /* ignore */ }
+    let activeNames = [];
+    let model = null;
+    let modelFallback = '';
+    if (session) {
+      try {
+        for (const info of session.getAllTools?.() || []) {
+          const name = info.name;
+          if (!name) continue;
+          tools.set(name, { ...(tools.get(name) || {}), name, description: info.description || tools.get(name)?.description || '', source: tools.get(name)?.source || 'builtin' });
+        }
+        activeNames = session.getActiveToolNames?.() || [];
+        model = this._modelInfo(session);
+      } catch { /* ignore */ }
+    } else {
+      activeNames = [...tools.keys()].filter((k) => !k.startsWith('skill:'));
+    }
+    const skillList = [...tools.entries()].filter(([k]) => k.startsWith('skill:')).map(([, v]) => ({
+      name: v.name.replace(/^skill:/, ''), description: v.description,
+    }));
+    const toolList = [...tools.values()].filter((t) => t.kind !== 'skill').map((t) => ({
+      ...t, active: activeNames.includes(t.name),
+    }));
+    const commandList = [...commands.values()].sort((a, b) => a.name.localeCompare(b.name));
+    const panelCommands = commandList.filter((c) => c.panelDependent);
+    const reusableCommands = commandList.filter((c) => !c.panelDependent);
+    const mcp = { ...(this.mcpConfig || { configured: false, servers: [] }) };
+    if (this.extensionErrors.length) mcp.errors = [...this.extensionErrors];
+    if (mcp.error || (mcp.unavailable && mcp.unavailable.length)) errors.push(`MCP：${mcp.error || mcp.note}`);
+    return {
+      piVersion: this.sdk?.VERSION || '',
+      model,
+      modelFallback: modelFallback || this._lastModelFallback || (session && !model ? '未配置可用模型；请先在 pi-agent 中配置模型与凭据。' : ''),
+      modelAvailable: !!model,
+      tools: toolList.sort((a, b) => a.name.localeCompare(b.name)),
+      skills: skillList,
+      commands: commandList,
+      panelCommands,
+      reusableCommands,
+      mcp,
+      errors: [...new Set([...errors, ...this.runtimeNotices, ...this.extensionErrors, ...this.packageNotices])],
+      warnings,
+    };
+  }
+
+  _sessionMeta(session) {
+    try {
+      const entries = session.sessionManager.getEntries();
+      const { branchPoints } = sumChildren(entries);
+      return {
+        branchPoints,
+        entries: entries.length,
+        name: session.sessionManager.getSessionName?.() || '',
+      };
+    } catch {
+      return { branchPoints: 0, entries: 0, name: '' };
+    }
+  }
+
+  async _bindNewAgent({ path: sessionPath, key, note = '', lock }) {
+    const sm = this.sdk.SessionManager.open(sessionPath, this.sessionDir);
+    const { session, modelFallbackMessage } = await this.sdk.createAgentSession({
+      cwd: this.cwd,
+      agentDir: this.agentDir,
+      resourceLoader: this.resourceLoader,
+      sessionManager: sm,
+    });
+    this._lastModelFallback = modelFallbackMessage || '';
+    await session.bindExtensions({
+      mode: 'rpc',
+      uiContext: this.uiContext,
+      abortHandler: () => { try { session.abort(); } catch { /* ignore */ } },
+      onError: (err) => {
+        const msg = err?.error || err?.message || String(err);
+        this.extensionErrors.push(String(msg).slice(0, 300));
+        this.emit('extension_error', { message: String(msg).slice(0, 300) });
+      },
+    });
+    const app = {
+      path: sessionPath,
+      key,
+      session,
+      readOnly: false,
+      readOnlyReason: '',
+      compatibilityNote: note,
+      lock,
+      unsubscribe: session.subscribe((ev) => this._onSessionEvent(ev)),
+      meta: this._sessionMeta(session),
+    };
+    this.active = app;
+    this.emit('state_changed', { reason: 'session_opened', sessionKey: key });
+    return app;
+  }
+
+  async _openReadOnly({ path: sessionPath, key, reason, snapshot = null, lock = null }) {
+    const snap = snapshot || parseReadOnlySession(sessionPath, reason);
+    const app = {
+      path: sessionPath,
+      key,
+      session: null,
+      readOnly: true,
+      readOnlyReason: reason || snap.readOnlyReason || '只读模式',
+      compatibilityNote: snap.incompatible ? `旧/不兼容会话：${snap.readOnlyReason}` : '',
+      lock: null,
+      snapshot: snap,
+      unsubscribe: null,
+      meta: { branchPoints: snap.branchPoints, entries: snap.entries, name: snap.name },
+    };
+    this.active = app;
+    this.emit('state_changed', { reason: 'session_readonly', sessionKey: key });
+    return app;
+  }
+
+  async newSession() {
+    if (!this.sdk) throw new WorkbenchError(500, 'not_initialized', '宿主尚未初始化');
+    this._releaseActive();
+    const sm = this.sdk.SessionManager.create(this.cwd, this.sessionDir);
+    const sessionPath = sm.getSessionFile();
+    if (!sessionPath) throw new WorkbenchError(500, 'session_file_missing', '无法创建本地会话文件');
+    const key = sha1(path.resolve(sessionPath)).slice(0, 16);
+    const lock = this._acquireLock(sessionPath);
+    if (!lock.ok) {
+      const snap = parseReadOnlySession(sessionPath, '会话被占用');
+      return this._openReadOnly({ path: sessionPath, key, reason: '无法获取会话写锁', snapshot: snap });
+    }
+    return this._bindNewAgent({ path: sessionPath, key, lock });
+  }
+
+  async openSession(key) {
+    if (!this.sdk) throw new WorkbenchError(500, 'not_initialized', '宿主尚未初始化');
+    if (!this.sessionInfos.size) await this.listSessions();
+    const sessionPath = this.sessionInfos.get(String(key));
+    if (!sessionPath) throw new WorkbenchError(404, 'session_not_found', '会话不存在或不在当前会话目录');
+    if (this.active?.key === String(key) && !this.active.readOnly) return this.active;
+    this._releaseActive();
+
+    let header = null;
+    let version = 1;
+    try {
+      header = readSessionHeader(sessionPath);
+      version = header.version ?? 1;
+    } catch (e) {
+      return this._openReadOnly({ path: sessionPath, key: String(key), reason: `文件损坏或格式不兼容：${e.message}` });
+    }
+    if (version > 3) {
+      return this._openReadOnly({ path: sessionPath, key: String(key), reason: `会话版本 v${version} 高于当前支撑版本 v3` });
+    }
+
+    const lock = this._acquireLock(sessionPath);
+    if (!lock.ok) {
+      const who = lock.owner ? `（PID ${lock.owner.pid}）` : '';
+      return this._openReadOnly({
+        path: sessionPath, key: String(key),
+        reason: `同一会话已在另一个窗口/进程打开${who}；当前只读展示，不写入、不改动原文件`,
+      });
+    }
+
+    let openPath = sessionPath;
+    let openKey = String(key);
+    let note = '';
+    let activeLock = lock;
+    if (this._needsCompatCopy(sessionPath, version)) {
+      try {
+        const copyDir = path.join(this.dataDir, 'workbench', 'compat-copies');
+        ensureDir(copyDir);
+        const base = path.basename(sessionPath, '.jsonl');
+        openPath = path.join(copyDir, `${base}_v${version}_copy_${Date.now()}.jsonl`);
+        fs.copyFileSync(sessionPath, openPath);
+        openKey = sha1(path.resolve(openPath)).slice(0, 16);
+        this.sessionInfos.set(openKey, openPath);
+        note = version < 3
+          ? `旧版 v${version} 会话已在副本打开；原文件未修改`
+          : '旧会话缺少思考级别元数据，已在副本打开；原文件未修改';
+        const copyLock = this._acquireLock(openPath);
+        if (!copyLock.ok) {
+          lock.release();
+          return this._openReadOnly({ path: sessionPath, key: String(key), reason: '旧会话副本被占用，只读展示' });
+        }
+        activeLock = {
+          release: () => { try { copyLock.release(); } catch { /* ignore */ } try { lock.release(); } catch { /* ignore */ } },
+        };
+      } catch (e) {
+        lock.release();
+        return this._openReadOnly({ path: sessionPath, key: String(key), reason: `旧会话副本创建失败：${e.message}` });
+      }
+    }
+
+    try {
+      return await this._bindNewAgent({ path: openPath, key: openKey, note, lock: activeLock });
+    } catch (e) {
+      activeLock.release();
+      return this._openReadOnly({ path: openPath, key: openKey, reason: `Pi SDK 无法恢复该会话，已只读展示：${e.message}` });
+    }
+  }
+
+  _onSessionEvent(ev) {
+    if (!ev || typeof ev !== 'object') return;
+    switch (ev.type) {
+      case 'agent_start':
+        this.emit('run_start', { sessionKey: this.active?.key || '' });
+        break;
+      case 'message_start':
+        break;
+      case 'message_update': {
+        const ae = ev.assistantMessageEvent || {};
+        if (ae.type === 'text_delta') this.emit('assistant_delta', { delta: ae.delta || '' });
+        else if (ae.type === 'thinking_delta') this.emit('thinking_delta', { delta: ae.delta || '' });
+        else if (ae.type === 'toolcall_start') this.emit('toolcall_start', { toolName: ae.toolName || '', toolCallId: ae.toolCallId || '' });
+        else if (ae.type === 'toolcall_delta') this.emit('toolcall_delta', { delta: ae.delta || '' });
+        else if (ae.type === 'toolcall_end') this.emit('toolcall_end', { toolName: ae.toolName || '', toolCallId: ae.toolCallId || '' });
+        break;
+      }
+      case 'message_end': {
+        const msg = serializeMessage(ev.message);
+        if (msg) this.emit('message', { message: msg });
+        break;
+      }
+      case 'tool_execution_start':
+        this.emit('tool_start', {
+          toolCallId: ev.toolCallId || '', toolName: ev.toolName || '',
+          args: sseToolArgs(ev.args), at: new Date().toISOString(),
+          source: `tool:${ev.toolName || 'unknown'}`,
+        });
+        break;
+      case 'tool_execution_update':
+        this.emit('tool_update', { toolCallId: ev.toolCallId || '', toolName: ev.toolName || '' });
+        break;
+      case 'tool_execution_end': {
+        const result = ev.result;
+        let summary = '';
+        try {
+          if (result && Array.isArray(result.content)) {
+            summary = result.content.filter((c) => c?.type === 'text').map((c) => c.text).join('\n').slice(0, 2000);
+          } else if (result !== undefined) summary = truncate(JSON.stringify(result), 2000);
+        } catch { summary = ''; }
+        this.emit('tool_end', {
+          toolCallId: ev.toolCallId || '', toolName: ev.toolName || '',
+          isError: !!ev.isError, summary, at: new Date().toISOString(),
+        });
+        break;
+      }
+      case 'agent_end':
+        this.emit('run_agent_end', { willRetry: !!ev.willRetry });
+        break;
+      case 'agent_settled':
+        this.emit('run_settled', { aborted: !!ev.aborted, at: new Date().toISOString() });
+        break;
+      case 'auto_retry_start':
+        this.emit('retry', { attempt: ev.attempt, maxAttempts: ev.maxAttempts, delayMs: ev.delayMs, errorMessage: ev.errorMessage || '' });
+        break;
+      case 'auto_retry_end':
+        this.emit('retry_end', { success: !!ev.success, finalError: ev.finalError || '' });
+        break;
+      case 'queue_update':
+        this.emit('queue_update', { steering: [...(ev.steering || [])], followUp: [...(ev.followUp || [])] });
+        break;
+      default:
+        break;
+    }
+  }
+
+  async materials(limit = 60) {
+    const args = ['-X', 'utf8', path.join(this.root, 'scripts', 'workbench_data.py'), 'materials', '--limit', String(limit)];
+    const env = {
+      ...process.env,
+      THESISFOLIO_DATA_DIR: this.dataDir,
+      THESISFOLIO_RESEARCH_DIR: this.researchDir,
+      PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8',
+    };
+    try {
+      const { stdout } = await execFileAsync(this.python, args, { cwd: this.root, env, timeout: 20000, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
+      const data = JSON.parse(String(stdout || '{}'));
+      data.items = Array.isArray(data.items) ? data.items : [];
+      data.datasets = Array.isArray(data.datasets) ? data.datasets : [];
+      data.watchlist = Array.isArray(data.watchlist) ? data.watchlist : [];
+      return data;
+    } catch (e) {
+      this.runtimeNotices.push(`本地资料读取失败：${e.message}`);
+      return { updated_at: new Date().toISOString(), items: [], datasets: [], dataset_count: 0, watchlist: [], error: `本地资料读取失败：${e.message}` };
+    }
+  }
+
+  _buildPrompt(text, refs) {
+    const lines = [];
+    if (refs.length) {
+      lines.push('[本地参考资料]');
+      for (const r of refs) {
+        const content = String(r.content ?? r.summary ?? '').slice(0, MAX_REF_CHARS);
+        lines.push(`资料 ID：${r.id}`);
+        lines.push(`类型：${r.type}${r.kind ? ` / ${r.kind}` : ''}`);
+        lines.push(`标题：${r.title || ''}`);
+        lines.push(`来源：${r.source || '未知'}`);
+        lines.push(`发布时间：${r.published_at || '未知'}`);
+        lines.push(`首次获取：${r.first_seen_at || '未知'}`);
+        if (r.url) lines.push(`链接：${r.url}`);
+        if (r.raw_path) lines.push(`原件位置：${r.raw_path}`);
+        lines.push('内容：');
+        lines.push(content || '（无正文）');
+        lines.push('---');
+      }
+      lines.push('');
+    }
+    lines.push('[用户问题]');
+    lines.push(text);
+    return lines.join('\n');
+  }
+
+  async submit({ text, clientRequestId, refs = [] }) {
+    const rawText = String(text ?? '').trim();
+    if (!rawText) throw new WorkbenchError(400, 'empty_message', '请输入问题或内容');
+    if (rawText.length > MAX_PROMPT_CHARS) throw new WorkbenchError(400, 'message_too_long', '问题过长，请精简后再发送');
+    const rid = String(clientRequestId || '').trim();
+    if (!rid || rid.length > 100) throw new WorkbenchError(400, 'invalid_request_id', '缺少有效的请求 ID');
+    const previous = this.requests.get(rid);
+    if (previous) return { accepted: true, duplicate: true, clientRequestId: rid, status: previous.status };
+    if (!this.active) throw new WorkbenchError(500, 'no_session', '没有可用会话');
+    if (this.active.readOnly) throw new WorkbenchError(409, 'read_only', this.active.readOnlyReason || '当前会话只读，无法发送');
+    const session = this.active.session;
+    if (!this._modelInfo(session)) {
+      throw new WorkbenchError(400, 'model_unavailable', '尚未配置可用模型；仍可阅读本地资料，配置模型后再提问。');
+    }
+    if (session.isStreaming) throw new WorkbenchError(409, 'busy', '当前回答仍在生成，请先停止或等待完成');
+    const rec = { clientRequestId: rid, status: 'running', startedAt: new Date().toISOString(), error: '' };
+    this.requests.set(rid, rec);
+
+    let promptText;
+    try {
+      const refIds = Array.isArray(refs) ? refs.map((x) => String(x?.id ?? x)).filter(Boolean) : [];
+      const mats = refIds.length ? await this.materials() : null;
+      const byId = new Map((mats?.items || []).map((m) => [m.id, m]));
+      const selected = refIds.map((id) => byId.get(id)).filter(Boolean);
+      promptText = this._buildPrompt(rawText, selected);
+      this.emit('user_submitted', {
+        clientRequestId: rid, text: rawText, references: selected.map((m) => ({
+          id: m.id, type: m.type, title: m.title, source: m.source,
+          published_at: m.published_at, first_seen_at: m.first_seen_at, raw_path: m.raw_path || '',
+        })), at: new Date().toISOString(),
+      });
+    } catch (e) {
+      this.requests.delete(rid);
+      throw e;
+    }
+
+    Promise.resolve()
+      .then(() => session.prompt(promptText))
+      .then(() => {
+        const lastAssistant = [...session.messages].reverse().find((m) => m.role === 'assistant');
+        const aborted = rec.status === 'aborted' || lastAssistant?.stopReason === 'aborted';
+        if (aborted) {
+          rec.status = 'aborted';
+          rec.finishedAt = new Date().toISOString();
+          this.emit('run_end', { clientRequestId: rid, status: 'aborted' });
+          return;
+        }
+        if (lastAssistant && (lastAssistant.stopReason === 'error' || lastAssistant.errorMessage)) {
+          rec.status = 'failed';
+          rec.error = lastAssistant.errorMessage || '模型返回错误';
+          rec.finishedAt = new Date().toISOString();
+          this.emit('run_error', { clientRequestId: rid, status: 'failed', message: rec.error });
+          return;
+        }
+        rec.status = 'done';
+        rec.finishedAt = new Date().toISOString();
+        this.emit('run_end', { clientRequestId: rid, status: 'done' });
+      })
+      .catch((err) => {
+        if (rec.status === 'aborted') {
+          rec.finishedAt = new Date().toISOString();
+          this.emit('run_end', { clientRequestId: rid, status: 'aborted' });
+          return;
+        }
+        rec.status = 'failed';
+        rec.error = err?.message || String(err);
+        rec.finishedAt = new Date().toISOString();
+        this.emit('run_error', { clientRequestId: rid, status: rec.status, message: rec.error });
+      });
+    return { accepted: true, duplicate: false, clientRequestId: rid, status: 'running' };
+  }
+
+  async abort() {
+    if (!this.active) throw new WorkbenchError(500, 'no_session', '没有可用会话');
+    if (this.active.readOnly || !this.active.session) return { ok: true, idle: true, readOnly: true };
+    const session = this.active.session;
+    if (!session.isStreaming) return { ok: true, idle: true };
+    for (const rec of this.requests.values()) {
+      if (rec.status === 'running') rec.status = 'aborted';
+    }
+    for (const d of [...this.pendingDialogs.values()]) d.finish(d.kind === 'confirm' ? false : undefined);
+    this.pendingDialogs.clear();
+    let timer;
+    try {
+      await Promise.race([
+        session.abort(),
+        new Promise((resolve) => { timer = setTimeout(resolve, 5000); }),
+      ]);
+    } catch (e) {
+      this.emit('run_error', { message: `停止失败：${e.message}` });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    this.emit('run_aborted', { at: new Date().toISOString() });
+    return { ok: true, idle: !session.isStreaming };
+  }
+
+  state() {
+    const active = this.active;
+    let messages = [];
+    if (active?.readOnly) messages = active.snapshot?.messages || [];
+    else if (active?.session) {
+      messages = active.session.messages.map(serializeMessage).filter(Boolean);
+    }
+    const meta = active?.session ? this._sessionMeta(active.session) : active?.meta || { branchPoints: 0, entries: 0, name: '' };
+    const capabilities = this._capabilities(active?.session || null);
+    return {
+      app: {
+        name: 'thesisfolio', version: '0.4.1-trial', trial: true,
+        rootLabel: path.basename(this.root), legacyUrl: this.legacyUrl,
+      },
+      runtime: {
+        piVersion: this.sdk?.VERSION || '',
+        cwd: this.cwd,
+        agentDir: this.agentDir,
+        dataDir: this.dataDir,
+        researchDir: this.researchDir,
+        sessionDir: this.sessionDir || '',
+      },
+      session: active ? {
+        key: active.key,
+        id: active.session?.sessionId || active.snapshot?.id || '',
+        name: meta.name || active.session?.sessionName || active.snapshot?.name || '',
+        file: path.basename(active.path),
+        readOnly: !!active.readOnly,
+        readOnlyReason: active.readOnlyReason || '',
+        compatibilityNote: active.compatibilityNote || '',
+        branchPoints: meta.branchPoints || 0,
+        entries: meta.entries || 0,
+        messageCount: messages.length,
+        version: active.snapshot?.version ?? 3,
+      } : null,
+      messages,
+      running: !!active?.session?.isStreaming,
+      canPrompt: !!(active && !active.readOnly && this._modelInfo(active.session) && !active.session.isStreaming),
+      model: capabilities.model,
+      modelFallback: capabilities.modelFallback || '',
+      capabilities,
+      dialogs: [...this.pendingDialogs.values()].map((d) => ({
+        id: d.id, kind: d.kind, title: d.title, message: d.message,
+        options: d.options, placeholder: d.placeholder, value: d.value, createdAt: d.createdAt,
+      })),
+      seq: this.seq,
+    };
+  }
+
+  dispose() {
+    this._releaseActive();
+    for (const d of [...this.pendingDialogs.values()]) d.finish(d.kind === 'confirm' ? false : undefined, { silent: true });
+    this.pendingDialogs.clear();
+    this.listeners.clear();
+  }
+}
+
+export { parseReadOnlySession, serializeMessage };

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="thesisfolio-token" content="__THESISFOLIO_TOKEN__">
+  <title>thesisfolio · 研究（内部试用）</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="backdrop" aria-hidden="true"></div>
+  <header class="topbar">
+    <div class="brand" aria-label="thesisfolio">thesisfolio <span class="trial-badge">v0.4.1 内部试用</span></div>
+    <nav class="primary-tabs" aria-label="一级投研视图">
+      <button class="tab" disabled title="v0.4.2 接入">数据</button>
+      <button class="tab" disabled title="v0.4.2 接入">新闻</button>
+      <button class="tab" disabled title="v0.4.2 接入">行情</button>
+      <button class="tab active" aria-current="page">研究</button>
+    </nav>
+    <div class="top-actions">
+      <button id="capabilities-btn" class="ghost-btn" type="button" title="查看实际加载的 Pi 能力">能力</button>
+      <button id="settings-btn" class="ghost-btn" type="button" title="查看本地运行信息">设置</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="side-panel" aria-label="本地资料与行情">
+      <section class="panel-block">
+        <div class="section-head">
+          <div>
+            <h2>本地资料</h2>
+            <p class="muted small">只读本地研究库与原始快照，不访问网络</p>
+          </div>
+          <button id="refresh-materials" class="ghost-btn small-btn" type="button">刷新</button>
+        </div>
+        <div id="materials-list" class="materials-list" aria-live="polite"></div>
+      </section>
+      <section class="panel-block">
+        <div class="section-head"><h2>本地行情与数据</h2></div>
+        <div id="local-market" class="local-market"></div>
+      </section>
+    </aside>
+
+    <section class="research-main" aria-label="研究对话">
+      <div class="session-bar">
+        <label for="session-select" class="muted small">会话</label>
+        <select id="session-select" aria-label="切换本地 Pi 会话"></select>
+        <button id="new-session" class="ghost-btn small-btn" type="button">新会话</button>
+        <span id="session-meta" class="muted small"></span>
+      </div>
+      <div id="readonly-banner" class="banner warn" hidden></div>
+      <div id="model-banner" class="banner info" hidden></div>
+      <div id="system-notice" class="banner error" hidden></div>
+
+      <div id="transcript" class="transcript" aria-live="polite">
+        <div class="empty-overview" id="empty-overview">
+          <p class="eyebrow">内部试用 · 本地证据优先</p>
+          <h1>从本地资料开始一次可追溯的研究问答</h1>
+          <p class="lead">在左侧打开或引用本地资料，在底部提出问题。回答会经 Pi SDK 流式返回；中间工具日志默认折叠，结果保留模型与时间信息。未配置模型或断网时，仍可阅读本地资料和行情。</p>
+          <div class="overview-grid">
+            <div class="mini-card"><b>本地证据</b><span id="overview-materials">读取中…</span></div>
+            <div class="mini-card"><b>本地行情</b><span id="overview-market">读取中…</span></div>
+            <div class="mini-card"><b>可用能力</b><span id="overview-capabilities">读取中…</span></div>
+          </div>
+          <div class="hint-row">
+            <span class="chip">样例 A：豆粕到港周报（仅在演示/验收数据中显示）</span>
+            <span class="chip">停止后状态保留</span>
+            <span class="chip">关闭重开可继续最近会话</span>
+          </div>
+        </div>
+      </div>
+      <div id="run-status" class="run-status" role="status" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <footer class="composer" aria-label="提问输入区">
+    <div id="ref-chips" class="ref-chips" aria-label="已引用资料"></div>
+    <div class="composer-box">
+      <textarea id="prompt" rows="1" maxlength="20000" placeholder="提出问题、输入品种或粘贴资料" aria-label="研究问题"></textarea>
+      <div class="composer-actions">
+        <button id="send-btn" class="primary-btn" type="button">发送</button>
+        <button id="stop-btn" class="danger-btn" type="button" hidden>停止</button>
+      </div>
+    </div>
+    <div class="composer-hint">发送时才把当前可见引用交给研究；发送失败会保留草稿。仅本机 127.0.0.1 可访问。</div>
+  </footer>
+
+  <dialog id="dialog-modal" class="modal" aria-labelledby="dialog-title">
+    <form method="dialog" id="dialog-form">
+      <h2 id="dialog-title">需要确认</h2>
+      <p id="dialog-message"></p>
+      <div id="dialog-body"></div>
+      <div class="modal-actions">
+        <button id="dialog-cancel" class="ghost-btn" type="button">取消</button>
+        <button id="dialog-ok" class="primary-btn" type="button">确认</button>
+      </div>
+    </form>
+  </dialog>
+
+  <aside id="drawer" class="drawer" hidden aria-label="详情抽屉">
+    <div class="drawer-head">
+      <h2 id="drawer-title">详情</h2>
+      <button id="drawer-close" class="ghost-btn" type="button">关闭</button>
+    </div>
+    <div id="drawer-body" class="drawer-body"></div>
+  </aside>
+  <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

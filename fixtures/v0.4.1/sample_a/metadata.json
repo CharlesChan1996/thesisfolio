@@ -1,0 +1,24 @@
+{
+  "fixture": "sample-a",
+  "simulated": true,
+  "title": "本周大豆到港预估下调 8 万吨",
+  "kind": "news",
+  "source": "国家粮油信息中心 / 港口周报",
+  "published_at": "2026-12-18T15:20:00+08:00",
+  "first_seen_at": "2026-12-18T15:20:08+08:00",
+  "received_at": "2026-12-18T15:20:08+08:00",
+  "url": "fixture://v0.4.1/sample-a/report",
+  "observed_period": "2026-12-11 to 2026-12-18",
+  "market": {
+    "symbol": "M0",
+    "name": "豆粕主连",
+    "close": 2864,
+    "close_at": "2026-12-18T15:00:00+08:00",
+    "unit": "元/吨"
+  },
+  "revisions": [
+    {"published_at": "2026-12-11T15:20:00+08:00", "value": 180, "unit": "万吨"},
+    {"published_at": "2026-12-18T15:20:00+08:00", "value": 172, "unit": "万吨", "delta": -8}
+  ],
+  "actual": {"status": "pending", "value": 168, "unit": "万吨", "publish_date": "2026-12-21"}
+}

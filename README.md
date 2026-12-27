@@ -103,6 +103,16 @@ thesisfolio 想做的，是让这套「判断资产」也能像策略和行情�
 - **统一数据接口**：`scripts/ui_data.py`（today/watchlist/research/notes/news/review/data/kline/detail）；K 线来自本地数据湖，详情来自 research.db；缺失显示空/不编造。
 - 旧的 `/watchlist`、`/research`、`/data` 命令收拢到工作台；原工具/skill 默认保留。设计见 [docs/UI_DESIGN.md](docs/UI_DESIGN.md)。
 
+## v0.4.1 内部试用：Pi SDK 驱动的最小投研工作台
+
+> 旧版 pi-web 仍是默认入口（`启动量化工作台.cmd` 未改）；本入口仅作内部试用，不替换默认桌面入口，也未发布新安装包。
+
+- **启动试用**：双击 `启动研究工作台（试用）.cmd`，或 `python scripts/launch_workbench.py`。
+- **最小闭环**：本地资料/行情只读预览与引用 → 提问 → Pi SDK 流式回答 → 停止 → 关闭重开继续同一会话；未配置模型/断网时仍可阅读本地资料。
+- **真实能力**：复用现有模型设置、`pi/thesisfolio` 扩展与 skills；可列出工具/技能/命令，旧面板命令标注为依赖旧面板；实际调用已有行情工具与研究查询；缺失可选包/MCP 只说明受影响能力，其余仍可用。
+- **安全与保护**：仅 `127.0.0.1` + 随机本地令牌 + Host/Origin 校验，前端不接触模型 Key；危险工具（bash/edit/write 等）需确认；同会话第二窗口只读；旧会话在副本打开，原文件不改；不兼容版本只读展示。
+- **验收**：`python -m pytest tests -q` 52 passed；`node workbench/acceptance.mjs` 36/36（真实 Pi SDK + 离线 mock 模型）；真实 DeepSeek 冒烟通过（不随仓保存 Key）。详见 [docs/workbench-trial.md](docs/workbench-trial.md) 与 `fixtures/v0.4.1/acceptance_report.json`。
+
 ## v0.2.3 / v0.3.0 新增：基础加固与通用原语
 
 - **数据源可配置降级**：`config/data_sources.toml` 按市场/周期配置顺序（默认 东财→新浪等实际实现源）；下载记录实际 provider（`akshare:eastmoney` / `akshare:sina`）到 Parquet / `_overview.json` / manifest；降级校验 OHLC/时间/复权，全失败报错。
@@ -259,8 +269,8 @@ python scripts/data_wizard.py        # 图形数据导入向导（需 tkinter）
 - **v0.2.3** ✅ — 基础加固：Skill 自由度检查（触发词/常识/默认选择/逃生舱，轻量 checklist）与行情数据源可配置降级链（记录实际 source、校验口径）。
 - **v0.3.0** ✅ — 通用原语工具层：`record(kind,payload)`（内部按 kind 校验）、`query(text,filters)`；`market`/`web`/`exec` 归类；`record(kind="monitor")` 订阅入口；旧 CLI 兼容。
 - **v0.4.0** ✅ — 右侧多 Tab 研究面板（默认安装、开箱即用）：`/today`（重点行情 glance + 今日要复核 + 最近动态 + 快速输入）、`/watchlist`（分组自选 Carousel/表格 + sparkline + K 线展开）、`/research`（观点/版本/证据/预测/实验）、`/notes`（交易笔记/决策/机会时间线 + 快速记录）、`/news`（新闻/公告/宏观/事件流）、`/review`（stats/outcome/复盘/日历）、`/data`（数据集/更新/导入）；统一 `scripts/ui_data.py`；全部 tab/工具/skill 随包默认注册；不依赖 MCP Apps、不 fork pi-web。设计见 [docs/UI_DESIGN.md](docs/UI_DESIGN.md)。
-- **v0.4.1（可选）** — 多市场数据源 Provider：裁剪接入 PanWatch `packages/marketdata`（MIT，仅 `httpx`；不引入 FastAPI/DB/TradingAgents/PWA/MCP/UI）；适配 HK/US/CN 报价与日K到现有 DTO/数据湖（`adj=""`，记录实际 `panwatch:<vendor>`）；接入 `config/data_sources.toml` 降级链，默认仍 AKShare；events/flash_news/news/fundamentals 实抓验证后按需写入 observation；禁用时不回归现有链路。
-- **【验证检查点】** — v0.4.0 后用至少一个完整季度真实使用，看 `stats`/`verify.py` 的真实命中率/校准与复盘使用；建议 ≥20 条已结算预测、跨 ≥3 品种/主题；未满足不启动 v0.5.0。
+- **v0.4.1** ✅（内部试用）— Pi SDK 最小投研工作台：本地资料只读引用、流式问答与停止、工具确认、失败重试、关闭重开恢复、同会话只读保护、旧会话副本与能力面板；默认入口仍为旧版。
+- **v0.4.2–v0.4.10** — 统一四屏入口（数据/新闻/行情/研究）与一个全局输入框；四个页面联动与草稿；最短正确取数；共享数据目录；行情/新闻/个人来源；有证据的研究；Windows 单入口切换与可回退发布；上游扩充按需选做。路线与验收见 [docs/roadmap.md](docs/roadmap.md)。
 - **v0.5.0** — 持续追踪（规则筛选候选 + 模型判断两层）：筛选层（channels.tsv/阈值/去重/冷却 + 极简 series/events）、判断层（定时新会话读候选+历史上下文写回 `research.db`）、只做收件箱（不做多通道推送）；工作台可见 + `session_start` 提醒；取消场景模板。
 - **v0.6.0** — 深度研究与主题沉淀：原则性 deep-research skill（反证/替代解释/来源可追溯/不确定就明说/历史案例先选后揭示）；主题 summary 作为研究自然产出（不建独立 wiki 编译系统）；跨会话融合并入 `query`。
 - **v0.7.0（贯穿式）** — 校准反哺：复用 `stats`/`experiment_stats`，按信心/品种/主题校准；复盘结论经人确认写回 topic summary。
@@ -295,7 +305,7 @@ A: 不支持。本项目仅用于研究与回测，不含实盘下单/券商接�
 A: v0.1.1 安装包是 Windows 10/11 x64（Inno Setup 单 exe，自签名）；核心 Python 代码与数据脚本在 macOS/Linux 也可源码运行（需自行安装依赖与 pi-web）。
 
 **Q: 五件事（记住想法 / 持续观察 / 影响判断 / 自主研究 / 未来验证）现在都能用吗？**
-A: v0.2.2 已具备"记住你在想什么"（第 1 件）、轻结构实验/验证，以及"自主调用工具开展研究"（第 4 件）和数据、回测、AI 工作台；接下来按 v0.2.3 基础加固、v0.3.0 通用原语、v0.4.0 一页式工作台 UI、验证检查点、v0.5.0 持续追踪/收件箱、v0.6.0 深度研究/主题沉淀、v0.7.0 校准反哺逐步推进。逐条功能点见 [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)。
+A: 本地研究库、回测、数据湖与旧版 pi-web 工作台可用；v0.4.1 内部试用已打通“本地资料 → Pi SDK 真实问答 → 停止/恢复”。接下来按计划推进 v0.4.2–v0.4.9 的四屏统一入口、可靠取数与 Windows 单入口，再评估持续跟踪、历史对照和预测校准等可选能力。逐条功能点见 [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) 与 [docs/roadmap.md](docs/roadmap.md)。
 
 **Q: 行情数据怎么更新？**
 A: 双击 `更新数据.cmd`，或运行 `python/python.exe -X utf8 scripts/data_import.py update`；也可在 pi-web 里输入 `/data` 面板一键更新。
