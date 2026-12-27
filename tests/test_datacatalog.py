@@ -115,7 +115,11 @@ def test_futures_daily_default_start_is_full_history(monkeypatch):
 
 
 def test_quote_code_parsing_resolves_000001_collision():
-    assert datacatalog._parse_quote_code("000001") == ("stock", "000001", "000001")
+    # 0.4.3-01：裸 000001 有多市场含义，必须让用户选择，不再默认股票
+    import pytest
+    from thesisfolio.symbol_identity import AmbiguousSymbolError
+    with pytest.raises(AmbiguousSymbolError):
+        datacatalog._parse_quote_code("000001")
     assert datacatalog._parse_quote_code("idx:000001")[0] == "index"
     assert datacatalog._parse_quote_code("stock:000001")[0] == "stock"
     assert datacatalog._parse_quote_code("000300")[0] == "index"

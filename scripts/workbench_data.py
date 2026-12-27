@@ -134,12 +134,9 @@ def load_materials(limit: int = 50) -> dict:
             raw = json.loads(wf.read_text(encoding="utf-8"))
             if isinstance(raw, list):
                 for x in raw:
-                    if isinstance(x, dict):
-                        code = str(x.get("code") or "").strip()
-                        if code:
-                            entries.append({"code": code, "name": str(x.get("name") or code)})
-                    elif str(x).strip():
-                        entries.append({"code": str(x).strip(), "name": str(x).strip()})
+                    fields = _watchlist_fields(x)
+                    if fields["code"]:
+                        entries.append(fields)
         except Exception:
             entries = []
     seen_codes: set[str] = set()
@@ -150,12 +147,26 @@ def load_materials(limit: int = 50) -> dict:
         seen_codes.add(code)
         row = dict(item)
         try:
-            from thesisfolio import datalake
-            df = datalake.query_bars(symbol=code.split(":", 1)[-1], interval="d")
-            if df is not None and len(df):
-                last = df.iloc[-1]
-                row.update({"date": str(last["datetime"])[:10], "close": float(last["close_price"]),
-                            "source": str(last.get("source") or ""), "unit": ""})
+            from thesisfolio import datalake, result_feedback
+            selected = result_feedback.select_dataset(
+                code, "d", exchange=item.get("exchange"),
+                market=item.get("market"))
+            if selected["needs_choice"]:
+                row.update({"needs_choice": True,
+                            "candidates": selected["candidates"]})
+            elif selected["entry"] is not None:
+                entry = selected["entry"]
+                df = datalake.query_bars(
+                    symbol=entry["symbol"], interval="d",
+                    exchange=entry.get("exchange") or None,
+                    market=entry.get("market") or None)
+                if df is not None and len(df):
+                    last = df.iloc[-1]
+                    row.update({"date": str(last["datetime"])[:10],
+                                "close": float(last["close_price"]),
+                                "source": str(last.get("source") or ""),
+                                "unit": "", "exchange": entry.get("exchange"),
+                                "market": entry.get("market")})
         except Exception:
             pass
         watchlist.append(row)
@@ -267,14 +278,50 @@ def _instrument_table() -> dict[str, tuple[str, str]]:
 
 def _instrument_meta(symbol: str, exchange: str = "") -> tuple[str, str]:
     code = str(symbol or "").strip()
+    # 先走统一身份：同号代码按交易所定名，裸代码歧义时不默认指数名
+    try:
+        from thesisfolio.symbol_identity import (
+            AmbiguousSymbolError, resolve_symbol)
+        ident = resolve_symbol(code, exchange=exchange or None)
+        return ident.name or ident.symbol, ident.exchange
+    except AmbiguousSymbolError:
+        return code, exchange or ""
+    except Exception:
+        pass
     table = _instrument_table()
-    if code.upper() in table:
-        name, ex = table[code.upper()]
-        return name, exchange or ex
-    if code in table:
-        name, ex = table[code]
-        return name, exchange or ex
+    for key in (code.upper(), code):
+        if key in table:
+            name, ex = table[key]
+            if not exchange or ex.upper() == exchange.upper():
+                return name, exchange or ex
     return code, exchange or ""
+
+
+def _watchlist_fields(entry) -> dict:
+    """自选条目的身份字段：保留 market/exchange/identity 已有选择；
+    裸代码有歧义且选择已知时 code 资格化为 vt_symbol，前端点开不串市场。"""
+    if not isinstance(entry, dict):
+        return {"code": str(entry).strip(), "name": str(entry).strip()}
+    code = str(entry.get("code") or entry.get("symbol") or "").strip()
+    identity = entry.get("identity") if isinstance(entry.get("identity"), dict) else {}
+    market = entry.get("market") or identity.get("market")
+    exchange = entry.get("exchange") or identity.get("exchange")
+    out = {"code": code, "name": str(entry.get("name") or code),
+           "market": market, "exchange": exchange}
+    if code and ":" not in code and "." not in code and (market or exchange):
+        try:
+            from thesisfolio.symbol_identity import (
+                AmbiguousSymbolError, resolve_symbol)
+            try:
+                resolve_symbol(code)
+            except AmbiguousSymbolError:
+                ident = resolve_symbol(code, market=market, exchange=exchange)
+                out["code"] = ident.vt_symbol
+                out["market"], out["exchange"] = ident.market, ident.exchange
+                out["name"] = entry.get("name") or ident.name or code
+        except Exception:
+            pass
+    return out
 
 
 def _exchange_name(exchange: str) -> str:
@@ -319,33 +366,58 @@ def _market_metadata_from_research() -> dict[str, dict]:
 
 
 def _local_market_rows(materials: dict) -> list[dict]:
-    from datetime import datetime
-    from thesisfolio import datalake
+    from thesisfolio import datalake, result_feedback
     meta_map = _market_metadata_from_research()
     entries = datalake.load_overview()
     rows: list[dict] = []
     wl_entries = materials.get("watchlist") or []
     # 如果没有自选，保留空；概览/行情显示空状态，不偷偷引入未关注标的
     for w in wl_entries:
-        code = str(w.get("code") or "").strip()
+        fields = _watchlist_fields(w)
+        code = fields["code"]
         if not code:
             continue
-        sym = code.split(":", 1)[-1]
-        intervals = sorted({str(e.get("interval")) for e in entries if str(e.get("symbol", "")).upper() == sym.upper() and e.get("interval")})
+        # 经统一身份选唯一数据集：同号多份未消歧不混读，价格留空待选择
+        selected = result_feedback.select_dataset(
+            code, "d", exchange=fields.get("exchange"),
+            market=fields.get("market"))
+        sym = selected["symbol"]
+        entry = selected["entry"]
+        intervals = sorted({
+            str(e.get("interval")) for e in entries
+            if str(e.get("symbol", "")).upper() == sym.upper()
+            and e.get("interval")
+            and (entry is None or (
+                e.get("exchange") == entry.get("exchange")
+                and e.get("market") == entry.get("market")))})
         df = None
-        try:
-            df = datalake.query_bars(symbol=sym, interval="d")
-        except Exception:
-            df = None
-        meta = meta_map.get(sym.upper(), {})
-        name = meta.get("name") or w.get("name") or _instrument_meta(sym)[0]
-        exchange = ""
+        if entry is not None:
+            try:
+                df = datalake.query_bars(
+                    symbol=sym, interval="d",
+                    exchange=entry.get("exchange") or None,
+                    market=entry.get("market") or None)
+            except Exception:
+                df = None
+        meta = {} if selected["needs_choice"] else meta_map.get(sym.upper(), {})
+        ident_name = (selected.get("identity") or {}).get("name")
+        name = meta.get("name") or fields.get("name") or ident_name \
+            or _instrument_meta(sym, selected["exchange"])[0]
+        if name == code:
+            name = ident_name or _instrument_meta(sym, selected["exchange"])[0]
+        exchange = selected["exchange"]
         unit = meta.get("unit") or ""
         row: dict = {
-            "code": code, "symbol": sym, "name": name,
-            "market": "futures" if (df is None or not len(df)) else str(df.iloc[-1].get("market") or "futures"),
+            "code": code, "symbol": sym,
+            "vt_symbol": f"{sym}.{exchange}" if exchange else sym,
+            "name": name,
+            "market": selected["market"] or (
+                "ambiguous" if selected["needs_choice"] else "futures"),
+            "needs_choice": selected["needs_choice"],
+            "candidates": selected["candidates"],
             "price": None, "change": None, "change_pct": None, "date": "", "time": "",
-            "source": "", "source_label": "", "exchange": exchange, "exchange_name": "",
+            "source": "", "source_label": "", "exchange": exchange,
+            "exchange_name": _exchange_name(exchange),
             "unit": unit, "spark": [], "intervals": intervals, "bars_count": 0, "simulated": False,
         }
         if df is not None and len(df):
@@ -393,8 +465,13 @@ def build_workspace(limit: int = 120) -> dict:
         ex = str(d.get("exchange") or "")
         interval = str(d.get("interval") or "d")
         base_name, _ = _instrument_meta(sym, ex)
-        if sym.upper().endswith("0") and "主连" not in base_name and not sym.isdigit():
-            base_name += "主连"
+        try:
+            from thesisfolio.symbol_identity import resolve_symbol
+            _ident = resolve_symbol(sym, exchange=ex or None)
+            if _ident.is_continuous and "主连" not in base_name:
+                base_name += "主连"
+        except Exception:
+            pass
         source = str(d.get("source") or "")
         label = _INTERVAL_LABELS.get(interval, interval)
         start = str(d.get("start") or "")[:10]
@@ -529,22 +606,38 @@ def build_workspace(limit: int = 120) -> dict:
     }
 
 
-def kline_payload(symbol: str, interval: str = "d", limit: int = 400) -> dict:
-    from thesisfolio import datalake
-    sym = str(symbol or "").strip()
+def kline_payload(symbol: str, interval: str = "d", limit: int = 400,
+                  exchange: str | None = None) -> dict:
+    from thesisfolio import datalake, result_feedback
+    raw = str(symbol or "").strip()
     interval = str(interval or "d").strip()
+    # 经统一身份选唯一数据集：同号多份未消歧返回 needs_choice，不混读；
+    # 支持裸代码、vt_symbol（000001.SZSE）、stock:/idx: 前缀、--exchange
+    selected = result_feedback.select_dataset(raw, interval, exchange=exchange)
+    sym = selected["symbol"]
+    entry = selected["entry"]
     entries = datalake.load_overview()
-    available = sorted({str(e.get("interval")) for e in entries if str(e.get("symbol", "")).upper() == sym.upper() and e.get("interval")})
-    df = datalake.query_bars(symbol=sym, interval=interval)
+    available = sorted({
+        str(e.get("interval")) for e in entries
+        if str(e.get("symbol", "")).upper() == sym.upper() and e.get("interval")
+        and (entry is None or (e.get("exchange") == entry.get("exchange")
+                               and e.get("market") == entry.get("market")))})
+    df = None
+    if entry is not None:
+        df = datalake.query_bars(
+            symbol=sym, interval=interval,
+            exchange=entry.get("exchange") or None,
+            market=entry.get("market") or None)
     meta_map = _market_metadata_from_research()
-    meta = meta_map.get(sym.upper(), {})
-    name, ex = _instrument_meta(sym)
-    name = meta.get("name") or name or sym
+    meta = {} if selected["needs_choice"] else meta_map.get(sym.upper(), {})
+    ident_name = (selected.get("identity") or {}).get("name")
+    name, ex = _instrument_meta(sym, selected["exchange"])
+    name = meta.get("name") or ident_name or name or sym
     bars = []
     source = ""
-    exchange = ex
+    exchange = selected["exchange"] or ("" if selected["needs_choice"] else ex)
     adj = ""
-    market = ""
+    market = selected["market"]
     if df is not None and len(df):
         df = df.tail(max(1, min(2000, int(limit))))
         for _, r in df.iterrows():
@@ -561,14 +654,31 @@ def kline_payload(symbol: str, interval: str = "d", limit: int = 400) -> dict:
         exchange = str(last.get("exchange") or ex)
         market = str(last.get("market") or "")
         adj = str(last.get("adj") or "")
+    if selected["needs_choice"]:
+        feedback = result_feedback.feedback_for_dataset(
+            sym, exchange or None, interval)
+    elif bars:
+        # 反馈结构（0.4.3-05）：与 ui_data/unified_fetch 同一份，前端按此接线
+        feedback = result_feedback.feedback_for_dataset(
+            sym, exchange or None, interval,
+            limit=max(1, min(2000, int(limit))), entry=entry)
+    else:
+        feedback = result_feedback.failure_feedback(
+            "本地没有该标的K线", symbol=sym, exchange=exchange,
+            interval=interval)
     return {
-        "updated_at": _now(), "symbol": sym, "name": name,
+        "updated_at": _now(), "symbol": sym,
+        "vt_symbol": f"{sym}.{exchange}" if exchange else sym,
+        "name": name,
         "exchange": exchange, "exchange_name": _exchange_name(exchange),
         "interval": interval, "interval_label": _INTERVAL_LABELS.get(interval, interval),
         "bars": bars, "count": len(bars), "source": source, "source_label": _source_label(source),
         "adjust": adj, "market": market, "unit": meta.get("unit") or "",
+        "needs_choice": selected["needs_choice"],
+        "candidates": selected["candidates"],
         "simulated": source.startswith("fixture:") or bool(meta.get("simulated", False)),
         "available_intervals": available,
+        "feedback": feedback,
     }
 
 
@@ -583,6 +693,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("symbol")
     p.add_argument("--interval", default="d")
     p.add_argument("--limit", type=int, default=400)
+    p.add_argument("--exchange", default=None)
     p = sub.add_parser("seed-demo")
     p.add_argument("--fixtures", default=str(ROOT / "fixtures" / "v0.4.1"))
     p.add_argument("--data-dir", default=None)
@@ -594,7 +705,8 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "workspace":
             out = build_workspace(limit=args.limit)
         elif args.cmd == "kline":
-            out = kline_payload(args.symbol, args.interval, args.limit)
+            out = kline_payload(args.symbol, args.interval, args.limit,
+                                exchange=args.exchange)
         elif args.cmd == "seed-demo":
             out = seed_demo(Path(args.fixtures), data_dir=args.data_dir, research_dir=args.research_dir)
         else:

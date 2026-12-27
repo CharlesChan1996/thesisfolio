@@ -68,6 +68,7 @@ def config_requirements(cfg: Any, entries: list[dict] | None = None) -> list[dic
             vt_symbol=vt_symbol, symbol=symbol, exchange=exchange,
             interval=cfg.interval, market=market, adjust=adjust,
             start=cfg.start, end=cfg.end,
+            source_timezone="Asia/Shanghai", display_timezone="Asia/Shanghai",
         ))
     return reqs
 
@@ -96,8 +97,91 @@ def _end_covered(existing_end: str, requested: datetime | None, interval: str) -
     return ee >= re
 
 
+def _req_now(req: dict) -> datetime:
+    if req.get("now") is not None:
+        return req["now"]
+    from zoneinfo import ZoneInfo
+    return datetime.now(ZoneInfo(req.get("source_timezone", "Asia/Shanghai")))
+
+
+def _effective_range(req: dict, interval: str):
+    """请求起止落到交易日：周末起止不要求周末根，今日收盘前不要求今日日线。
+
+    有日历时按日历期望日收尾；无日历只跳周末（节假日不猜，仍可能判不足）。
+    只调整日期型端点，带具体时刻的分钟请求原样保留。"""
+    from datetime import timedelta
+    start, end = req.get("start"), req.get("end")
+    cal = req.get("calendar")
+    if cal is not None and start is not None and end is not None:
+        days = cal.expected_days(pd.Timestamp(start).date(),
+                                 pd.Timestamp(end).date())
+        if interval == "d" and days:
+            from .coverage_calendar import daily_close_known
+            now = _req_now(req)
+            if (days[-1] >= pd.Timestamp(now).date()
+                    and not daily_close_known(days[-1], now=now, calendar=cal)):
+                days = days[:-1]
+        if days:
+            return (datetime.combine(days[0], datetime.min.time()),
+                    datetime.combine(days[-1], datetime.min.time()))
+    if start is not None and (interval == "d" or _date_only(start)):
+        d = pd.Timestamp(start).date()
+        while d.weekday() >= 5:
+            d += timedelta(days=1)
+        start = datetime.combine(d, datetime.min.time())
+    if end is not None and (interval == "d" or _date_only(end)):
+        d = pd.Timestamp(end).date()
+        if interval == "d":
+            from .coverage_calendar import daily_close_known
+            now = _req_now(req)
+            if now is not None and not daily_close_known(d, now=now, calendar=cal):
+                # 仅当 end 就是今天/未来未到期时回退；历史日期收盘早已已知
+                if d >= pd.Timestamp(now).date():
+                    d -= timedelta(days=1)
+        while d.weekday() >= 5:
+            d -= timedelta(days=1)
+        end = datetime.combine(d, datetime.min.time())
+    return start, end
+
+
+def _actual_bars(req: dict, existing: dict):
+    """取实际行核对中间覆盖，返回 (bars, error)。
+
+    数据湖的实际行只在与 existing 条目对得上（根数、起止一致）时才用，
+    避免拿另一份数据集的行替这条 entry 判全；对不上退回 overview 的
+    交易日摘要（仅日线可用，分钟线摘要没有时段根，不能冒充）。
+    数据湖里有这条 entry 却读不出行（文件损坏/缺失）是确定故障，
+    返回 error 由调用方判 partial，不吞成覆盖待核对。
+    两者都没有时 bars=None——只见起止两端不能判全。"""
+    from . import datalake
+    lake_entry = find_entry(datalake.load_overview(), req["symbol"],
+                            req["exchange"], req["interval"])
+    if lake_entry is not None:
+        try:
+            df = datalake.query_bars(symbol=req["symbol"],
+                                     exchange=req["exchange"],
+                                     interval=req["interval"])
+        except Exception as exc:
+            return None, f"本地数据读取失败：{type(exc).__name__}: {exc}"
+        if not len(df):
+            return None, "本地数据读取失败：索引有记录但数据文件缺失或为空"
+        same = (
+            (not existing.get("count") or len(df) == existing["count"])
+            and pd.Timestamp(df["datetime"].min()) == pd.Timestamp(existing.get("start"))
+            and pd.Timestamp(df["datetime"].max()) == pd.Timestamp(existing.get("end")))
+        if same:
+            return df, None
+    if req["interval"] == "d":
+        days = (existing.get("coverage") or {}).get("actual_trading_days")
+        return days or None, None
+    return None, None
+
+
 def assess_requirement(req: dict, entries: list[dict]) -> dict:
-    """返回 {status: ok|missing|partial|unsupported, reasons: [...]}。"""
+    """返回 {status: ok|missing|partial|unknown|unsupported, reasons, coverage}。
+
+    unknown = 覆盖待核对：端点齐但中间缺口/日历无法核对，不判全（0.4.3-03）。
+    req 可带 calendar / now / source_timezone 做逐交易日核对。"""
     market = req.get("market", "custom")
     interval = req.get("interval", "d")
     if market == "custom":
@@ -108,14 +192,41 @@ def assess_requirement(req: dict, entries: list[dict]) -> dict:
     existing = find_entry(entries, req["symbol"], req["exchange"], interval)
     if not existing:
         return dict(status="missing", reasons=[f"缺少 {req['vt_symbol']} {interval} 数据"])
+    eff_start, eff_end = _effective_range(req, interval)
     reasons = []
-    if not _start_covered(existing.get("start", ""), req.get("start"), interval):
-        reasons.append(f"起始不足：已有 {existing.get('start')}，需要 {req.get('start')}")
-    if not _end_covered(existing.get("end", ""), req.get("end"), interval):
+    if not _start_covered(existing.get("start", ""), eff_start, interval):
+        extra = (f"；实际区间 {existing.get('start')} ~ {existing.get('end')}"
+                 if interval != "d" else "")
+        reasons.append(f"起始不足：已有 {existing.get('start')}，需要 {req.get('start')}{extra}")
+    if not _end_covered(existing.get("end", ""), eff_end, interval):
         reasons.append(f"结束不足：已有 {existing.get('end')}，需要 {req.get('end')}")
     if reasons:
-        return dict(status="partial", reasons=reasons, existing=existing)
-    return dict(status="ok", reasons=[], existing=existing)
+        return dict(status="partial", reasons=reasons, existing=existing,
+                    coverage=existing.get("coverage"))
+    if req.get("bars") is not None:
+        bars, error = req["bars"], None
+    else:
+        bars, error = _actual_bars(req, existing)
+    if error:
+        return dict(status="partial", reasons=[error], existing=existing,
+                    coverage=existing.get("coverage"))
+    if bars is None:
+        coverage = dict(status="unknown", label="覆盖待核对",
+                        actual_start=existing.get("start"),
+                        actual_end=existing.get("end"),
+                        reasons=["只见起止两端，区间中间覆盖待核对"])
+        return dict(status="unknown", reasons=coverage["reasons"],
+                    existing=existing, coverage=coverage)
+    from .coverage_calendar import check_coverage
+    coverage = check_coverage(
+        bars, interval=interval, start=eff_start, end=eff_end,
+        calendar=req.get("calendar"), exchange=req["exchange"], market=market,
+        now=req.get("now"),
+        source_timezone=req.get("source_timezone", "Asia/Shanghai"),
+        display_timezone=req.get("display_timezone", "Asia/Shanghai"))
+    # 端点已覆盖但核对结论为 partial 多因中间缺行/未完成根，如实透传
+    return dict(status=coverage["status"], reasons=coverage["reasons"],
+                existing=existing, coverage=coverage)
 
 
 def dataset_manifest(cfg: Any, entries: list[dict]) -> dict:
@@ -131,4 +242,10 @@ def dataset_manifest(cfg: Any, entries: list[dict]) -> dict:
                 k: e.get(k) for k in
                 ("symbol", "exchange", "interval", "market", "source", "adj", "count", "start", "end")
             }
+            cov = e.get("coverage") or {}
+            manifest[vt_symbol]["coverage"] = {
+                k: cov.get(k) for k in
+                ("status", "label", "actual_start", "actual_end",
+                 "source_timezone", "display_timezone", "calendar_known")
+            } if cov else {"status": "unknown", "label": "覆盖待核对"}
     return manifest

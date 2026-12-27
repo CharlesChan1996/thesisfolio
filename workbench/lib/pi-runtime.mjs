@@ -787,7 +787,7 @@ export class PiRuntime {
 
   async kline(symbol, interval = 'd', limit = 400) {
     const sym = String(symbol || '').trim();
-    if (!/^[A-Za-z0-9:_-]{1,24}$/.test(sym)) throw new WorkbenchError(400, 'bad_symbol', '标的不合法');
+    if (!/^[A-Za-z0-9:._-]{1,24}$/.test(sym)) throw new WorkbenchError(400, 'bad_symbol', '标的不合法');
     const iv = String(interval || 'd').trim();
     if (!/^(d|1m|5m|15m|30m|60m)$/.test(iv)) throw new WorkbenchError(400, 'bad_interval', '周期不合法');
     const lim = Math.max(1, Math.min(2000, Number(limit) || 400));

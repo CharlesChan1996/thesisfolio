@@ -10,6 +10,12 @@
   python scripts/data_import.py update
   python scripts/data_import.py ensure --config configs/examples/sma_1m.toml [--update]
   python scripts/data_import.py file --path my.csv --symbol MY --exchange CUSTOM --interval d
+  python scripts/data_import.py fetch 豆粕 600519            # 单个/批量同一路径，默认近一年日线
+  python scripts/data_import.py fetch --stdin               # 粘贴多行（中文名/代码混排）
+  python scripts/data_import.py fetch --watchlist --update  # 只更新已有自选，不全库下载
+  python scripts/data_import.py fetch --file list.txt       # 标的清单文件；OHLC 文件加 --symbol 走旧导入
+  python scripts/data_import.py fetch 000001 --choice 000001=stock   # 冲突项补选
+  python scripts/data_import.py export M0 --exchange DCE --out m0.csv  # 导出带口径 CSV
 """
 from __future__ import annotations
 
@@ -89,7 +95,8 @@ def do_import(market: str, symbols: list[str], interval: str = "d", start: str |
             actual_source = str(df["source"].iloc[0]) if "source" in df.columns and len(df) else "akshare"
             entry = datalake.write_bars(df, symbol=sym, exchange=ex, interval=interval, market=market,
                                         source=actual_source, adjust=actual_adj, replace=effective_replace)
-            log(f"[ OK ] {sym}.{ex} {entry['count']} 行  {entry['start'][:10]} ~ {entry['end'][:10]}")
+            log(f"[ OK ] {sym}.{ex} 成功 {entry['count']} 行  {entry['start'][:10]} ~ {entry['end'][:10]}"
+                f"（来源 {entry['source']}，拒收 {entry.get('rejected_count', 0)} 根；位置 {entry.get('location', '')}）")
             results.append({**entry, "ok": True})
         except Exception as e:  # 单个失败不影响其它品种
             log(f"[失败] {sym}: {type(e).__name__}: {str(e)[:200]}")
@@ -145,10 +152,13 @@ def do_update(log=print, only: set[tuple[str, str, str]] | None = None) -> list[
             actual_source = str(df["source"].iloc[0]) if "source" in df.columns and len(df) else e.get("source", "akshare")
             entry = datalake.write_bars(df, symbol=sym, exchange=ex, interval=interval, market=market,
                                         source=actual_source, adjust=actual_adj, replace=replace)
-            log(f"[ OK ] {sym} {entry['count']} 行 至 {entry['end'][:16]}")
+            log(f"[ OK ] {sym} 成功 {entry['count']} 行 {entry['start'][:10]} ~ {entry['end'][:16]}"
+                f"（来源 {entry['source']}，拒收 {entry.get('rejected_count', 0)} 根；位置 {entry.get('location', '')}）")
             results.append({**entry, "ok": True})
         except Exception as ex2:
-            log(f"[失败] {sym}: {type(ex2).__name__}: {str(ex2)[:160]}")
+            log(f"[失败] {sym}: {type(ex2).__name__}: {str(ex2)[:160]}"
+                f"；保留上次成功 {e.get('count')} 行至 {str(e.get('end'))[:10]}"
+                f"（取得于 {e.get('fetched_at')}）")
             results.append(dict(symbol=sym, ok=False, error=str(ex2)))
     return results
 
@@ -174,14 +184,18 @@ def ensure_config(config_path: str, update: bool = False, log=print) -> list[dic
             log(f"[不支持] {cfg.name} {req['vt_symbol']} {req['interval']}：{reason}")
             results.append(dict(config=cfg.name, vt_symbol=req["vt_symbol"], action="check", ok=False, error=reason))
             continue
-        if status["status"] == "ok":
+        if status["status"] in ("ok", "unknown"):
+            # unknown=覆盖待核对：端点齐但中间/日历无法核对，重下载也解决不了，
+            # 跳过但如实标注，不声称覆盖完整（0.4.3-03）
             e = status["existing"]
+            label = "已覆盖" if status["status"] == "ok" else "覆盖待核对"
             if update:
                 pending_update.append(req)
-                log(f"[检查] {req['vt_symbol']} {req['interval']} 已覆盖，稍后增量更新")
+                log(f"[检查] {req['vt_symbol']} {req['interval']} {label}，稍后增量更新")
             else:
-                log(f"[跳过] {req['vt_symbol']} {req['interval']} 已覆盖（{e.get('start', '')[:10]} ~ {e.get('end', '')[:16]}）")
+                log(f"[跳过] {req['vt_symbol']} {req['interval']} {label}（{e.get('start', '')[:10]} ~ {e.get('end', '')[:16]}）")
                 results.append(dict(config=cfg.name, vt_symbol=req["vt_symbol"], action="skip", ok=True,
+                                    coverage_status=status["status"], coverage_label=label,
                                     **{k: e.get(k) for k in ("symbol", "exchange", "interval", "market", "source", "adj", "count", "start", "end")}))
             continue
 
@@ -208,7 +222,12 @@ def ensure_config(config_path: str, update: bool = False, log=print) -> list[dic
                                 error=got.get("error", "fetch failed")))
             continue
         after = dataflow.assess_requirement(req, datalake.load_overview())
-        if after["status"] != "ok":
+        if after["status"] == "unknown":
+            # 下载成功但覆盖待核对（日历未知）：如实标注，不冒充完整
+            results.append(dict(config=cfg.name, vt_symbol=req["vt_symbol"], action="fetch", ok=True,
+                                coverage_status="unknown", coverage_label="覆盖待核对",
+                                **{k: got.get(k) for k in ("count", "start", "end")}))
+        elif after["status"] != "ok":
             reason = "; ".join(after["reasons"])
             log(f"[未覆盖] {req['vt_symbol']} {req['interval']} 下载后仍不足：{reason}")
             results.append(dict(config=cfg.name, vt_symbol=req["vt_symbol"], action="fetch", ok=False,
@@ -278,7 +297,9 @@ def import_file(path: str, symbol: str, exchange: str = "CUSTOM", interval: str 
     df["datetime"] = pd.to_datetime(df["datetime"])
     entry = datalake.write_bars(df, symbol=symbol, exchange=exchange, interval=interval, market=market,
                                 source="file", adjust="", replace=True)
-    log(f"[ OK ] 本地文件 -> {symbol}.{exchange} {interval}: {entry['count']} 行  {entry['start'][:10]} ~ {entry['end'][:10]}")
+    log(f"[ OK ] 本地文件 -> {symbol}.{exchange} {interval}: 成功 {entry['count']} 行  "
+        f"{entry['start'][:10]} ~ {entry['end'][:10]}"
+        f"（拒收 {entry.get('rejected_count', 0)} 根；位置 {entry.get('location', '')}）")
     return entry
 
 
@@ -292,6 +313,111 @@ def cmd_status(log=print) -> list[dict]:
         log(f"{MARKET_LABELS.get(r['market'], r['market']):<8}{r['symbol']:<12}{r['exchange']:<8}{r['interval']:<6}"
             f"{r['count']:>9}  {r['start'][:10]:<10}  {r['end'][:16]}")
     return rows
+
+
+def cmd_fetch(a, log=print) -> int:
+    """0.4.3-04 统一取数：中文名/代码/粘贴多行/自选/清单文件共用 unified_fetch。"""
+    import json as _json
+
+    from thesisfolio import unified_fetch
+
+    inputs: list[str] = list(a.inputs or [])
+    if a.stdin:
+        inputs.append(sys.stdin.read())
+    watchlist = None
+    if a.watchlist:
+        wf = datalake.DATA_DIR / "watchlist.json"
+        try:
+            watchlist = _json.loads(wf.read_text(encoding="utf-8")) if wf.exists() else []
+        except Exception as e:
+            log(f"[失败] 自选文件读不了：{wf}（{e}）")
+            return 1
+        if not watchlist:
+            log("[提示] 自选为空（data/watchlist.json 无条目）")
+    if a.file and not Path(a.file).exists():
+        log(f"[失败] 文件不存在：{a.file}")
+        return 1
+    if a.file:
+        if unified_fetch.is_ohlc_file(a.file):
+            if not a.symbol:
+                log("[失败] OHLC 数据文件需 --symbol 指定标的（旧文件导入）")
+                return 1
+            import_file(a.file, a.symbol, a.exchange, a.interval or "d", log=log)
+            return 0
+        inputs += unified_fetch.parse_symbol_file(a.file)
+    if not inputs and not watchlist:
+        log("[失败] 没有输入：给中文名/代码，或 --stdin / --watchlist / --file")
+        return 1
+    selections = {}
+    for choice in a.choice or []:
+        if "=" in choice:
+            k, v = choice.split("=", 1)
+            selections[k.strip()] = v.strip()
+    res = unified_fetch.fetch_inputs(
+        inputs, fetch, watchlist=watchlist, selections=selections or None,
+        interval=a.interval, start=a.start, end=a.end,
+        adjust=None if a.adjust is None else ("" if a.adjust == "none" else a.adjust),
+        update=a.update)
+    for item in res["items"]:
+        ident = item.get("identity") or {}
+        label = ident.get("vt_symbol") or item["raw"]
+        if item.get("ok"):
+            tag = "本地" if item["action"] == "local" else " OK "
+            fb = item.get("feedback") or {}
+            gaps = fb.get("gaps") or {}
+            gap_text = (f"，缺口 {gaps['missing_count']}（{gaps.get('label', '')}）"
+                        if gaps.get("missing_count") else "")
+            rejected = fb.get("rejected") or item.get("rejected") or []
+            rej_text = ""
+            if rejected:
+                detail = "、".join(f"{r['reason']} {r['count']}" for r in rejected)
+                rej_text = f"，拒收 {sum(r['count'] for r in rejected)} 根（{detail}）"
+            log(f"[{tag}] {label} {item['interval']} 成功 {fb.get('count', item.get('count'))} 行 "
+                f"{str(fb.get('actual_start') or item.get('start'))[:10]} ~ "
+                f"{str(fb.get('actual_end') or item.get('end'))[:10]}"
+                f"（来源 {fb.get('source') or item.get('source')}{gap_text}{rej_text}；"
+                f"位置 {fb.get('location', '')}）")
+        elif item["status"] == "needs_choice":
+            opts = "、".join(f"{c['market']}:{c['symbol']}（{c['name']}）"
+                              for c in item["candidates"])
+            log(f"[待选] {item['raw']} 有多个含义：{opts}；"
+                f"补选示例 --choice {item['raw']}={item['candidates'][0]['market']}")
+        else:
+            last = item.get("last_success") or {}
+            keep = (f"；保留上次成功 {last.get('count')} 行 "
+                    f"{str(last.get('actual_start'))[:10]} ~ "
+                    f"{str(last.get('actual_end'))[:10]}"
+                    f"（来源 {last.get('source')}，取得于 {last.get('fetched_at')}）"
+                    if last else "")
+            log(f"[失败] {label} {item['interval']}：{item.get('error')}{keep}")
+    log(f"成功 {res['ok']}/{len(res['items'])} 项"
+        + ("，已成功项可直接查看" if res["viewable"] and res["failed"] else ""))
+    if res["failed"]:
+        retry = " ".join(i["raw"] for i in res["failed"])
+        log(f"只重试失败项：python scripts/data_import.py fetch {retry}")
+    return 0 if res["viewable"] else 1
+
+
+def cmd_export(a, log=print) -> int:
+    """0.4.3-05 导出带口径 CSV，并打印真实反馈摘要。"""
+    from thesisfolio import result_feedback
+    try:
+        res = result_feedback.export_csv(
+            a.symbol, a.exchange, a.interval, start=a.start, end=a.end,
+            path=a.out)
+    except Exception as e:
+        log(f"[失败] 导出 {a.symbol}：{type(e).__name__}: {e}")
+        return 1
+    fb = res["feedback"]
+    log(f"[ OK ] {fb['vt_symbol']} {a.interval} 成功 {res['count']} 行 "
+        f"{str(res['actual_start'])[:10]} ~ {str(res['actual_end'])[:10]}"
+        f"（来源 {res['source']}，缺口 {fb['gaps']['missing_count']}；"
+        f"数据位置 {fb['location']}）")
+    if res["path"]:
+        log(f"CSV 已导出：{res['path']}")
+    else:
+        log(res["csv"])
+    return 0
 
 
 def main(argv=None):
@@ -321,6 +447,30 @@ def main(argv=None):
     p_file.add_argument("--symbol", required=True)
     p_file.add_argument("--exchange", default="CUSTOM")
     p_file.add_argument("--interval", default="d")
+
+    p_fetch = sub.add_parser("fetch", help="统一取数：中文名/代码/多行/自选/清单文件，默认近一年日线，先查本地按需补缺")
+    p_fetch.add_argument("inputs", nargs="*", help="中文名或代码，如 豆粕 M0 600519")
+    p_fetch.add_argument("--stdin", action="store_true", help="从标准输入粘贴多行")
+    p_fetch.add_argument("--watchlist", action="store_true", help="取已有自选（data/watchlist.json）")
+    p_fetch.add_argument("--file", default=None, help="标的清单文件，或 OHLC 数据文件（需 --symbol）")
+    p_fetch.add_argument("--symbol", default=None, help="OHLC 文件的标的代码")
+    p_fetch.add_argument("--exchange", default="CUSTOM", help="OHLC 文件的交易所")
+    p_fetch.add_argument("--interval", default=None, choices=["d", "1m", "5m", "15m", "30m", "60m"])
+    p_fetch.add_argument("--start", default=None, help="YYYY-MM-DD（默认近一年）")
+    p_fetch.add_argument("--end", default=None, help="YYYY-MM-DD（默认今天）")
+    p_fetch.add_argument("--adjust", default=None, choices=["", "none", "qfq", "hfq"],
+                         help="默认沿用已有数据集口径，股票/ETF 日线默认 qfq")
+    p_fetch.add_argument("--update", action="store_true", help="只更新本次已选项，不全库下载")
+    p_fetch.add_argument("--choice", action="append", default=None,
+                         help="冲突项补选，如 --choice 000001=stock")
+
+    p_export = sub.add_parser("export", help="导出带口径 CSV（口径/来源/缺口/版本/摘要在文件头）")
+    p_export.add_argument("symbol", help="标的代码，如 M0 / 600519")
+    p_export.add_argument("--exchange", default=None, help="交易所，如 DCE / SSE")
+    p_export.add_argument("--interval", default="d", choices=["d", "1m", "5m", "15m", "30m", "60m"])
+    p_export.add_argument("--start", default=None, help="YYYY-MM-DD")
+    p_export.add_argument("--end", default=None, help="YYYY-MM-DD")
+    p_export.add_argument("--out", default=None, help="CSV 输出路径；不给则打印到 stdout")
 
     a = ap.parse_args(argv)
     if a.cmd == "list":
@@ -355,6 +505,10 @@ def main(argv=None):
     if a.cmd == "file":
         import_file(a.path, a.symbol, a.exchange, a.interval)
         return 0
+    if a.cmd == "fetch":
+        return cmd_fetch(a)
+    if a.cmd == "export":
+        return cmd_export(a)
     ap.print_help()
     return 0
 

@@ -28,7 +28,7 @@
 | 回测入口、数据预检查、`--ensure-data` | `scripts/run_backtest.py` |
 | AI 查询数据入口（JSON/文本） | `scripts/quant_api.py` |
 | 研究信息分类/索引/事件/观点/证据/预测/实验/决策/统计/context + 通用原语 `record`/`query`/monitor | `thesisfolio/research_store.py`、`scripts/research.py`（`data/research.db` + `research/`） |
-| 预测到期确定性结算（无前视） | `scripts/verify.py` |
+| 预测到期确定性结算（无前视）+ 验证守卫（待核对/手填与旧记录不进可信统计） | `scripts/verify.py`、`thesisfolio/verification_guard.py` |
 | pi 工具、面板、skills | `pi/thesisfolio/`（含 `workbench` 多 Tab 面板 + `research` 扩展 + skills） |
 | 工作台 UI 数据接口（today/watchlist/research/notes/news/review/data/kline/detail） | `scripts/ui_data.py` |
 | v0.4.1 内部试用宿主（Pi SDK 会话/SSE/确认框/安全） | `workbench/server.mjs`、`workbench/lib/pi-runtime.mjs`、`workbench/lib/session-snapshot.mjs` |
@@ -97,3 +97,7 @@ node --test workbench/tests/unit.test.mjs
 - 保持简洁：新增组件前先判断它是否缩短「观点 → 证据 → 预测 → 结果」；除计划内的轻量 collector（v0.3.0）外不引入常驻服务；行情用 Parquet、结构化研究记忆用 SQLite `research.db`、Markdown 仅单向导出，避免双真源。
 - 项目名称统一为 `thesisfolio`，不要再引入旧名；内部 `QS_*` 环境变量暂保留兼容。
 - 需要升版本时同步：`VERSION`、`pyproject.toml`、`thesisfolio/__init__.py`、`pi/thesisfolio/package.json`、`CITATION.cff`、`installer/thesisfolio.iss`、`CHANGELOG.md`。
+
+## 工作流
+
+改动流程按 `WORKFLOW.md`（pstack 剧本式：任务剧本、分支与 PR、质量把关、经验沉淀）。

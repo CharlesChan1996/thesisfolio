@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 TZ = timezone(timedelta(hours=8))
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 OBSERVATION_KINDS = (
     "news", "announcement", "macro", "weather", "market", "position", "fundamental", "note",
@@ -244,6 +244,9 @@ CREATE TABLE IF NOT EXISTS outcome (
     direction_hit INTEGER,
     max_adverse REAL,
     note TEXT,
+    verification_status TEXT,
+    verification_reason TEXT,
+    provenance_json TEXT,
     created_at TEXT NOT NULL,
     FOREIGN KEY (prediction_id) REFERENCES prediction(id)
 );
@@ -350,6 +353,8 @@ class ResearchStore:
             raise RuntimeError(f"research.db schema 版本 {old_version} 高于当前程序支持的 {SCHEMA_VERSION}")
         if old_version < 2:
             self._migrate_v2(cur)
+        if old_version < 3:
+            self._migrate_v3(cur)
         if row is None:
             cur.execute("INSERT INTO meta(key, value) VALUES('schema_version', ?)", (str(SCHEMA_VERSION),))
         elif old_version < SCHEMA_VERSION:
@@ -386,6 +391,17 @@ class ResearchStore:
             id TEXT PRIMARY KEY, thesis_id TEXT, symbol TEXT, title TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'open', note TEXT, meta_json TEXT,
             created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""")
+
+    def _migrate_v3(self, cur: sqlite3.Cursor) -> None:
+        """0.4.3-06：outcome 验证状态/原因/出处；旧行保留并标 legacy_unknown。"""
+        for col in ("verification_status", "verification_reason", "provenance_json"):
+            self._add_column_if_missing(cur, "outcome", col, "TEXT")
+        from .verification_guard import LEGACY_REASON
+        cur.execute(
+            "UPDATE outcome SET verification_status='legacy_unknown', "
+            "verification_reason=COALESCE(verification_reason, ?) "
+            "WHERE verification_status IS NULL OR verification_status NOT IN "
+            "('verified','manual','legacy_unknown')", (LEGACY_REASON,))
 
     def schema_version(self) -> int:
         row = self.conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
@@ -1014,35 +1030,77 @@ class ResearchStore:
             r["outcome"] = self.get_outcome(r["id"])
         return rows
 
+    @staticmethod
+    def _decode_outcome(row: dict | None) -> dict | None:
+        if row is None:
+            return None
+        from .verification_guard import LABELS, LEGACY_REASON, classify_outcome
+        out = dict(row)
+        out["verification_status"] = classify_outcome(out)
+        out["verification_label"] = LABELS[out["verification_status"]]
+        if out["verification_status"] == "legacy_unknown" and not out.get("verification_reason"):
+            out["verification_reason"] = LEGACY_REASON
+        out["provenance"] = ResearchStore._maybe_json(out.get("provenance_json"))
+        return out
+
     def get_outcome(self, prediction_id: str) -> dict | None:
-        return self._one("SELECT * FROM outcome WHERE prediction_id=? ORDER BY settled_at DESC LIMIT 1", (prediction_id,))
+        """首选 outcome：已验证优先，其次最新手填/旧记录（其余行保留在 list_outcomes）。"""
+        row = self._one(
+            "SELECT * FROM outcome WHERE prediction_id=? "
+            "ORDER BY (verification_status='verified') DESC, settled_at DESC, id DESC LIMIT 1",
+            (prediction_id,))
+        return self._decode_outcome(row)
 
     def record_outcome(self, prediction_id: str, *, settled_at: Any, price: float | None,
                        change_pct: float | None, direction_hit: int | None,
-                       max_adverse: float | None = None, note: str | None = None) -> dict:
+                       max_adverse: float | None = None, note: str | None = None,
+                       verification_status: str = "manual",
+                       verification_reason: str | None = None,
+                       provenance: dict | None = None) -> dict:
+        """写入 outcome。默认人工补录（manual）：保留记录但不关预测、不进可信统计。
+
+        只有带完整 provenance（合约/口径/覆盖/基准与到期根）才可标 verified，
+        且只有 verified 才把预测标 settled。已有 verified 不被覆盖；已有
+        manual/legacy 时 verified 可 supersede，旧行保留。
+        """
+        from .verification_guard import MANUAL_REASON, validate_verified_provenance
         pred = self._one("SELECT * FROM prediction WHERE id=?", (prediction_id,))
         if not pred:
             raise ValueError(f"prediction 不存在：{prediction_id}")
+        if verification_status not in ("verified", "manual"):
+            raise ValueError(f"verification_status 只能由系统定为 verified/manual：{verification_status}")
+        if verification_status == "verified":
+            validate_verified_provenance(provenance, pred)
         existing = self.get_outcome(prediction_id)
-        if existing:
+        if existing and (existing["verification_status"] == "verified"
+                         or verification_status == "manual"):
             return existing
         now = now_iso()
         oid = self._next_id("OUT", "outcome")
         row = dict(id=oid, prediction_id=prediction_id, settled_at=normalize_dt(settled_at, now),
                    price=price, change_pct=change_pct, direction_hit=direction_hit,
-                   max_adverse=max_adverse, note=note, created_at=now)
+                   max_adverse=max_adverse, note=note,
+                   verification_status=verification_status,
+                   verification_reason=verification_reason or (
+                       None if verification_status == "verified" else MANUAL_REASON),
+                   provenance_json=self._dumps(provenance) if provenance else None,
+                   created_at=now)
         self.conn.execute(
-            "INSERT INTO outcome(id,prediction_id,settled_at,price,change_pct,direction_hit,max_adverse,note,created_at) "
-            "VALUES(:id,:prediction_id,:settled_at,:price,:change_pct,:direction_hit,:max_adverse,:note,:created_at)", row)
-        self.conn.execute("UPDATE prediction SET status='settled' WHERE id=?", (prediction_id,))
+            "INSERT INTO outcome(id,prediction_id,settled_at,price,change_pct,direction_hit,"
+            "max_adverse,note,verification_status,verification_reason,provenance_json,created_at) "
+            "VALUES(:id,:prediction_id,:settled_at,:price,:change_pct,:direction_hit,:max_adverse,"
+            ":note,:verification_status,:verification_reason,:provenance_json,:created_at)", row)
+        if verification_status == "verified":
+            self.conn.execute("UPDATE prediction SET status='settled' WHERE id=?", (prediction_id,))
         self.conn.commit()
-        return row
+        return self._decode_outcome(row)
 
     def list_outcomes(self, limit: int = 500) -> list[dict]:
         rows = self._rows(
             "SELECT o.*, p.symbol, p.direction, p.thesis_id, p.target_low, p.target_high, p.expiry, p.baseline_price "
-            "FROM outcome o JOIN prediction p ON p.id=o.prediction_id ORDER BY o.settled_at DESC LIMIT ?", (limit,))
-        return rows
+            "FROM outcome o JOIN prediction p ON p.id=o.prediction_id ORDER BY o.settled_at DESC, o.id DESC LIMIT ?",
+            (limit,))
+        return [self._decode_outcome(r) for r in rows]
 
     # ---------------- v0.3.0 通用原语 record / query / monitor ----------------
     @staticmethod
@@ -1174,10 +1232,17 @@ class ResearchStore:
         if kind == "outcome":
             if not p.get("prediction_id"):
                 raise ValueError("record(outcome) 需要 prediction_id")
+            # 通用 record 不能自行标已验证：声称 verified/provenance 也按人工补录保存
+            claimed = (p.get("verification_status") == "verified" or p.get("verified")
+                       or p.get("provenance"))
+            from .verification_guard import MANUAL_REASON
+            reason = ("通用 record 不能把 outcome 标为已验证，已按人工补录待核对保存；"
+                      + MANUAL_REASON) if claimed else MANUAL_REASON
             return self.record_outcome(
                 p["prediction_id"], settled_at=p.get("settled_at"), price=p.get("price"),
                 change_pct=p.get("change_pct"), direction_hit=p.get("direction_hit"),
-                max_adverse=p.get("max_adverse"), note=p.get("note"))
+                max_adverse=p.get("max_adverse"), note=p.get("note"),
+                verification_status="manual", verification_reason=reason)
         if kind in ("opportunity", "opportunity_add"):
             if not p.get("title"):
                 raise ValueError("record(opportunity) 需要 title")
@@ -1247,19 +1312,55 @@ class ResearchStore:
         return None
 
     def stats(self) -> dict:
-        """原始统计（不做固定分桶/固定门槛）：命中率、样本量、按标的/主题/信心分组、最近结果。"""
-        preds = self._rows(
-            "SELECT p.*, o.id AS outcome_id, o.settled_at, o.price AS outcome_price, "
-            "o.change_pct, o.direction_hit, o.max_adverse, t.confidence AS thesis_confidence, t.topic AS thesis_topic "
-            "FROM prediction p LEFT JOIN outcome o ON o.prediction_id=p.id "
-            "LEFT JOIN thesis t ON t.id=p.thesis_id ORDER BY p.created_at")
-        total = len(preds)
-        settled = [p for p in preds if p.get("direction_hit") is not None]
-        hits = sum(1 for p in settled if int(p["direction_hit"]) == 1)
+        """可信统计只数已验证 outcome（每预测至多一条）；手填与旧记录单列待核对。
 
-        def group(key_fn: dict):
+        settled/hit_rate/by_* 为兼容旧 UI 的字段名，口径已收紧为 verified；
+        manual_outcomes/legacy_unknown_outcomes/pending_review 明示未计入部分。
+        """
+        preds = self._rows(
+            "SELECT p.*, t.confidence AS thesis_confidence, t.topic AS thesis_topic "
+            "FROM prediction p LEFT JOIN thesis t ON t.id=p.thesis_id ORDER BY p.created_at")
+        outcomes = self._rows("SELECT * FROM outcome ORDER BY settled_at, id")
+        by_pred: dict[str, list[dict]] = {}
+        for o in outcomes:
+            o = self._decode_outcome(o)
+            by_pred.setdefault(o["prediction_id"], []).append(o)
+        trusted, pending_review = [], []
+        manual_n = legacy_n = 0
+        for p in preds:
+            rows = by_pred.get(p["id"], [])
+            manual_n += sum(1 for o in rows if o["verification_status"] == "manual")
+            legacy_n += sum(1 for o in rows if o["verification_status"] == "legacy_unknown")
+            verified = [o for o in rows if o["verification_status"] == "verified"
+                        and o.get("direction_hit") is not None]
+            if verified:
+                chosen = verified[-1]
+                trusted.append({**p, **{k: chosen.get(k) for k in
+                                        ("direction_hit", "change_pct", "max_adverse")},
+                                "outcome_id": chosen["id"],
+                                "settled_at": chosen.get("settled_at"),
+                                "outcome_price": chosen.get("price")})
+            elif rows or p.get("status") == "settled":
+                chosen = rows[-1] if rows else None
+                pending_review.append({
+                    "prediction_id": p["id"], "symbol": p.get("symbol"),
+                    "direction": p.get("direction"), "expiry": p.get("expiry"),
+                    "prediction_status": p.get("status"),
+                    "outcome_id": chosen["id"] if chosen else None,
+                    "verification_status": (chosen["verification_status"] if chosen
+                                            else "legacy_unknown"),
+                    "verification_label": (chosen["verification_label"] if chosen
+                                           else "旧记录·状态无法判明"),
+                    "reason": (chosen.get("verification_reason") if chosen else
+                               "预测已标 settled 但无 outcome 记录，状态无法判明"),
+                    "direction_hit": chosen.get("direction_hit") if chosen else None,
+                })
+        total = len(preds)
+        hits = sum(1 for p in trusted if int(p["direction_hit"]) == 1)
+
+        def group(key_fn):
             out: dict = {}
-            for p in settled:
+            for p in trusted:
                 k = key_fn(p)
                 g = out.setdefault(k, {"n": 0, "hits": 0})
                 g["n"] += 1; g["hits"] += int(p["direction_hit"] == 1)
@@ -1267,21 +1368,24 @@ class ResearchStore:
                 g["hit_rate"] = (g["hits"] / g["n"]) if g["n"] else None
             return out
 
-        by_symbol = group(lambda p: p.get("symbol") or "unknown")
-        by_direction = group(lambda p: p.get("direction") or "unknown")
-        by_topic = group(lambda p: p.get("thesis_topic") or "unassigned")
-        by_confidence = group(lambda p: (
-            "<50" if (p.get("thesis_confidence") is not None and p["thesis_confidence"] < 50) else
-            "50-69" if (p.get("thesis_confidence") is not None and p["thesis_confidence"] < 70) else
-            "70-84" if (p.get("thesis_confidence") is not None and p["thesis_confidence"] < 85) else
-            ">=85" if p.get("thesis_confidence") is not None else "unassigned"))
-        recent = self.list_outcomes(limit=20)
         return {
-            "total_predictions": total, "settled": len(settled), "open": total - len(settled),
-            "hits": hits, "hit_rate": (hits / len(settled)) if settled else None,
-            "by_symbol": by_symbol, "by_direction": by_direction,
-            "by_topic": by_topic, "by_confidence": by_confidence,
-            "recent_outcomes": recent,
+            "total_predictions": total,
+            "settled": len(trusted), "verified": len(trusted),
+            "open": sum(1 for p in preds if p.get("status") == "open"),
+            "hits": hits, "hit_rate": (hits / len(trusted)) if trusted else None,
+            "manual_outcomes": manual_n,
+            "legacy_unknown_outcomes": legacy_n,
+            "pending_review": pending_review,
+            "pending_review_count": len(pending_review),
+            "by_symbol": group(lambda p: p.get("symbol") or "unknown"),
+            "by_direction": group(lambda p: p.get("direction") or "unknown"),
+            "by_topic": group(lambda p: p.get("thesis_topic") or "unassigned"),
+            "by_confidence": group(lambda p: (
+                "<50" if (p.get("thesis_confidence") is not None and p["thesis_confidence"] < 50) else
+                "50-69" if (p.get("thesis_confidence") is not None and p["thesis_confidence"] < 70) else
+                "70-84" if (p.get("thesis_confidence") is not None and p["thesis_confidence"] < 85) else
+                ">=85" if p.get("thesis_confidence") is not None else "unassigned")),
+            "recent_outcomes": self.list_outcomes(limit=20),
         }
 
     # ---------------- 检索 ----------------

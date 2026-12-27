@@ -483,7 +483,7 @@ export default function research(pi: ExtensionAPI) {
   pi.registerTool({
     name: "research_stats",
     label: "原始统计",
-    description: "Return raw prediction/outcome statistics (hit rate, sample counts, groups by symbol/topic/confidence, recent outcomes). No fixed thresholds or templates; model interprets.",
+    description: "Return trusted prediction/outcome statistics (hit rate/groups count verified outcomes only; manual and legacy_unknown outcomes are listed separately in pending_review). No fixed thresholds or templates; model interprets.",
     parameters: Type.Object({}),
     async execute(_id, _p, _s, _u, ctx) {
       return { content: [{ type: "text", text: await runResearch(ctx, ["stats"]) }] };
@@ -493,7 +493,7 @@ export default function research(pi: ExtensionAPI) {
   pi.registerTool({
     name: "research_record",
     label: "统一记录",
-    description: "Universal write primitive record(kind, payload). kind: observation/event/event_update/thesis/thesis_revise/evidence/prediction/decision/run/experiment/experiment_update/outcome/opportunity/link/monitor. Per-kind schema validation is enforced in Python; old tools stay compatible.",
+    description: "Universal write primitive record(kind, payload). kind: observation/event/event_update/thesis/thesis_revise/evidence/prediction/decision/run/experiment/experiment_update/outcome/opportunity/link/monitor. Per-kind schema validation is enforced in Python; record(outcome) is always manual/unverified and cannot mark an outcome verified; old tools stay compatible.",
     parameters: Type.Object({
       kind: Type.String(),
       payload: Type.String({ description: "JSON object string for the kind" }),

@@ -44,8 +44,14 @@ def precheck_data(cfgs, ensure_data: bool = False) -> None:
             continue
         entries = datalake.load_overview()
         reqs = dataflow.config_requirements(cfg, entries)
-        issues = [(req, dataflow.assess_requirement(req, entries)) for req in reqs]
-        issues = [(req, st) for req, st in issues if st["status"] != "ok"]
+        assessed = [(req, dataflow.assess_requirement(req, entries)) for req in reqs]
+        # 覆盖待核对（日历未知）只警告不阻断旧回测，但不声称覆盖完整
+        for req, st in assessed:
+            if st["status"] == "unknown":
+                print(f"[覆盖待核对] {req['vt_symbol']} {req['interval']}："
+                      f"{'; '.join(st['reasons'])}")
+        issues = [(req, st) for req, st in assessed
+                  if st["status"] not in ("ok", "unknown")]
         if not issues:
             continue
         if ensure_data:
@@ -57,7 +63,8 @@ def precheck_data(cfgs, ensure_data: bool = False) -> None:
                 continue
             entries = datalake.load_overview()
             issues = [(req, st) for req in reqs
-                      for st in [dataflow.assess_requirement(req, entries)] if st["status"] != "ok"]
+                      for st in [dataflow.assess_requirement(req, entries)]
+                      if st["status"] not in ("ok", "unknown")]
         if issues:
             print(f"[缺数据] 配置 {cfg.name}：")
             for req, st in issues:

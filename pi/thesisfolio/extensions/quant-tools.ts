@@ -61,7 +61,7 @@ export default function quantTools(pi: ExtensionAPI) {
     label: "行情K线",
     description: "Query OHLCV bars from the local Parquet data lake for a symbol (futures e.g. RB0, stocks e.g. 600519, index e.g. 000300, ETF e.g. 510300).",
     parameters: Type.Object({
-      symbol: Type.String({ description: "标的代码：期货如 RB0/I0/JM0/RB2510，A股如 600519，指数如 000300，ETF 如 510300" }),
+      symbol: Type.String({ description: "标的代码：期货如 RB0/I0/JM0/RB2510，A股如 600519，指数如 000300，ETF 如 510300；同号代码须消歧，如 000001.SZSE（平安银行）/ 000001.SSE（上证指数），裸 000001 会返回 needs_choice" }),
       interval: Type.Optional(Type.String({ description: "周期：d（日线，默认）、1m、5m、15m、30m、60m", default: "d" })),
       start: Type.Optional(Type.String({ description: "开始日期 YYYY-MM-DD，可选" })),
       end: Type.Optional(Type.String({ description: "结束日期 YYYY-MM-DD，可选" })),

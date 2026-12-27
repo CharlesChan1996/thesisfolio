@@ -84,11 +84,11 @@ thesisfolio 想做的，是让这套「判断资产」也能像策略和行情�
 
 - **研究实验/run 记录**：`scripts/research.py experiment_create/update/list/show/compare`；`spec_json`/`result_json` 自由由模型决定；自动捕获 `command/config_path/data_manifest/data_fingerprint/artifact_path`；`experiment_stats` 提供样本量/t 值/近似 luck-bar 参考（非强制门禁）；`run_backtest.py --record-experiment` 可直接记录单次回测。
 - **假设分支与自由关联**：`thesis_link` / `thesis_children`；`link_add` / `link_list`（自由 relation，不强制枚举）。
-- **确定性验证**：`scripts/verify.py` 到期按数据湖结算，只使用预测时点之后的数据，拒绝前视；记录价格、涨跌、方向命中、最大不利偏移、目标区间命中；`prediction_add` 支持 thesis 可选。
+- **确定性验证**：`scripts/verify.py` 到期按数据湖结算，只使用预测时点之后的数据，拒绝前视；记录价格、涨跌、方向命中、最大不利偏移、目标区间命中；`prediction_add` 支持 thesis 可选。合约/基准时间/完整到期区间/价格口径无法确认时返回待核对原因，不结算；手填与旧 outcome 不进可信统计（见 `docs/research-ledger.md`）。
 - **自由决策记录**：`decision_add/list`（自由 role/stage/actor、任意条数，不强制四类）；可选 `opportunity_add/update/list` 机会跟踪。
 - **原始统计与复盘**：`research.py stats`（命中率/样本量/按标的、方向、主题、信心分组/最近 outcome）；可编辑 `research-review` skill 由模型按需生成复盘，结果接入 `thesis_show`/`context`。
 - **可编辑研究提示**：新增 `research-method`、`research-review` skill；流程/角色/模板不硬编码，模型能力升级只需改 skill。
-- **数据迁移**：`research.db` schema v2 自动迁移（兼容 v0.2.0 数据库）。
+- **数据迁移**：`research.db` schema v3 自动迁移（兼容 v0.2.0 数据库；旧 outcome 回填 `legacy_unknown`）。
 
 ## v0.4.0 新增：右侧多 Tab 研究面板（默认安装）
 

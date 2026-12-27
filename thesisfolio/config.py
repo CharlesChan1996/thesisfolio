@@ -65,7 +65,11 @@ class Settings:
 
 
 def ensure_vt_setting() -> Path:
-    """源码运行时自动准备 .vntrader/vt_setting.json，避免 vn.py 回退到 SQLite/PostgreSQL。"""
+    """源码运行时自动准备 .vntrader/vt_setting.json，避免 vn.py 回退到 SQLite/PostgreSQL。
+
+    database.database 跟随数据根目录（THESISFOLIO_DATA_DIR 覆盖时回测与
+    ensure/取数读同一处）；只同步模板默认值或本函数此前同步过的值，
+    用户显式改过的路径不覆盖。"""
     s = load_settings()
     if not s.vt_setting_file.exists():
         template = ROOT / "config" / "vt_setting.template.json"
@@ -73,6 +77,29 @@ def ensure_vt_setting() -> Path:
             raise FileNotFoundError(f"缺少配置模板：{template}")
         s.vt_setting_file.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(template, s.vt_setting_file)
+    try:
+        setting = json.loads(s.vt_setting_file.read_text(encoding="utf-8"))
+    except Exception:
+        return s.vt_setting_file  # 读不了的用户文件不擅自改写
+    if not isinstance(setting, dict) \
+            or setting.get("database.name") not in (None, "duckdb"):
+        return s.vt_setting_file
+    root = data_root()
+    desired = "data/bars" if root == ROOT / "data" else str(root / "bars")
+    current = setting.get("database.database")
+    managed = setting.get("thesisfolio.managed_data_dir")
+    previous = None
+    if managed:
+        previous = "data/bars" if managed == str(ROOT / "data") \
+            else str(Path(managed) / "bars")
+    if current != desired and current in (
+            None, "", "data/bars", str(ROOT / "data" / "bars"), previous):
+        setting["database.database"] = desired
+        setting["thesisfolio.managed_data_dir"] = str(root)
+        tmp = s.vt_setting_file.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(setting, ensure_ascii=False, indent=2),
+                       encoding="utf-8")
+        tmp.replace(s.vt_setting_file)
     return s.vt_setting_file
 
 
