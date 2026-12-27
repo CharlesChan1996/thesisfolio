@@ -178,9 +178,13 @@ def test_middle_gap_pending_unless_calendar_proves_holiday(store, lake):
 def test_mixed_adjust_caliber_pending_review(store, lake):
     entry = write_jm0()
     path = lake / entry["files"][0]
-    df = pd.read_parquet(path)
+    # 用 duckdb 读写（与生产 datalake 同路径），不依赖 pyarrow
+    import duckdb
+    con = duckdb.connect()
+    df = con.execute("SELECT * FROM read_parquet(?)", [path.as_posix()]).df()
     df.loc[df.index[-1], "adj"] = "qfq"  # 批次内复权口径混杂
-    df.to_parquet(path, index=False)
+    con.register("mixed", df)
+    con.execute("COPY mixed TO ? (FORMAT PARQUET)", [path.as_posix()])
     p = add_pred(store)
     res = by_id(verify_cli.verify_predictions(store, now="2026-12-11"))
     assert res[p["id"]]["status"] == "pending_review"
