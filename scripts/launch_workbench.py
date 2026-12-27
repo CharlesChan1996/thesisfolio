@@ -1,4 +1,4 @@
-"""启动 v0.4.1 内部试用工作台（Pi SDK 最小宿主；旧版启动脚本仍是默认入口）。"""
+"""启动 v0.4.2 内部试用工作台（Pi SDK 最小宿主；旧版启动脚本仍是默认入口）。"""
 from __future__ import annotations
 
 import argparse
@@ -91,7 +91,7 @@ def _open_browser(url: str, no_browser: bool) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="启动 thesisfolio v0.4.1 内部试用工作台")
+    ap = argparse.ArgumentParser(description="启动 thesisfolio v0.4.2 内部试用工作台")
     ap.add_argument("--port", type=int, default=None)
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--agent-dir", default=None)

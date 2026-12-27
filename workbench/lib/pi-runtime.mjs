@@ -80,6 +80,8 @@ export class PiRuntime {
     this.sdk = null;
     this.resourceLoader = null;
     this.mcpConfig = null;
+    this._workspaceCache = { ts: 0, data: null };
+    this._klineCache = new Map();
   }
 
   onEvent(listener) {
@@ -335,7 +337,11 @@ export class PiRuntime {
         key,
         id: info.id,
         name: info.name || '',
-        firstMessage: truncate(info.firstMessage || '', 90),
+        firstMessage: truncate((() => {
+          let fm = String(info.firstMessage || '').trim();
+          if (fm.includes('[用户问题]')) fm = fm.split('[用户问题]').pop().trim();
+          return fm;
+        })(), 90),
         messageCount: info.messageCount || 0,
         cwd: info.cwd || '',
         created: info.created instanceof Date ? info.created.toISOString() : info.created,
@@ -405,7 +411,10 @@ export class PiRuntime {
   _modelInfo(session) {
     const m = session?.model;
     if (!m || !m.id || m.id === 'unknown' || m.provider === 'unknown') return null;
-    return { provider: m.provider, id: m.id, name: m.name || m.id };
+    return {
+      provider: m.provider, id: m.id, name: m.name || m.id,
+      supportsImages: Array.isArray(m.input) && m.input.includes('image'),
+    };
   }
 
   _capabilities(session = null) {
@@ -560,6 +569,17 @@ export class PiRuntime {
     const sm = this.sdk.SessionManager.create(this.cwd, this.sessionDir);
     const sessionPath = sm.getSessionFile();
     if (!sessionPath) throw new WorkbenchError(500, 'session_file_missing', '无法创建本地会话文件');
+    // Pi 默认在首条用户消息后才创建会话文件；为了让空研究问题也能在会话列表/草稿切换中出现，
+    // 这里先写入合法 session 头（仅新会话；不会触碰任何旧会话）。
+    if (!fs.existsSync(sessionPath)) {
+      try {
+        ensureDir(path.dirname(sessionPath));
+        const header = sm.getHeader() || { type: 'session', version: 3, id: sm.getSessionId(), timestamp: new Date().toISOString(), cwd: this.cwd };
+        fs.writeFileSync(sessionPath, JSON.stringify(header) + '\n', { encoding: 'utf8', flag: 'wx' });
+      } catch (e) {
+        if (e?.code !== 'EEXIST') throw new WorkbenchError(500, 'session_create_failed', `无法创建本地会话文件：${e.message}`);
+      }
+    }
     const key = sha1(path.resolve(sessionPath)).slice(0, 16);
     const lock = this._acquireLock(sessionPath);
     if (!lock.ok) {
@@ -723,18 +743,64 @@ export class PiRuntime {
     }
   }
 
+  async _runDataHelper(args, timeout = 25000) {
+    const env = {
+      ...process.env,
+      THESISFOLIO_DATA_DIR: this.dataDir,
+      THESISFOLIO_RESEARCH_DIR: this.researchDir,
+      PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8',
+    };
+    try {
+      const { stdout } = await execFileAsync(this.python, ['-X', 'utf8', path.join(this.root, 'scripts', 'workbench_data.py'), ...args], {
+        cwd: this.root, env, timeout, maxBuffer: 32 * 1024 * 1024, windowsHide: true,
+      });
+      const data = JSON.parse(String(stdout || '{}'));
+      if (data && data.error) throw new Error(data.error);
+      return data;
+    } catch (e) {
+      throw new WorkbenchError(500, 'data_helper_failed', `本地数据查询失败：${e.message}`);
+    }
+  }
+
+  async workspace(limit = 120, { fresh = false } = {}) {
+    const now = Date.now();
+    if (!fresh && this._workspaceCache.data && now - this._workspaceCache.ts < 4000) return this._workspaceCache.data;
+    const data = await this._runDataHelper(['workspace', '--limit', String(limit)]);
+    this._workspaceCache = { ts: now, data };
+    return data;
+  }
+
+  async kline(symbol, interval = 'd', limit = 400) {
+    const sym = String(symbol || '').trim();
+    if (!/^[A-Za-z0-9:_-]{1,24}$/.test(sym)) throw new WorkbenchError(400, 'bad_symbol', '标的不合法');
+    const iv = String(interval || 'd').trim();
+    if (!/^(d|1m|5m|15m|30m|60m)$/.test(iv)) throw new WorkbenchError(400, 'bad_interval', '周期不合法');
+    const lim = Math.max(1, Math.min(2000, Number(limit) || 400));
+    const key = `${sym.toUpperCase()}|${iv}|${lim}`;
+    const cached = this._klineCache.get(key);
+    if (cached && Date.now() - cached.ts < 4000) return cached.data;
+    const data = await this._runDataHelper(['kline', sym, '--interval', iv, '--limit', String(lim)]);
+    this._klineCache.set(key, { ts: Date.now(), data });
+    return data;
+  }
+
   _buildPrompt(text, refs) {
     const lines = [];
     if (refs.length) {
       lines.push('[本地参考资料]');
       for (const r of refs) {
         const content = String(r.content ?? r.summary ?? '').slice(0, MAX_REF_CHARS);
+        const kindLabel = r.kind === 'chart' ? '行情图表' : r.kind === 'url' ? '用户粘贴网址（未抓取）' : r.kind === 'attachment' ? '用户附件' : r.kind === 'story' ? '本地新闻/资料' : `${r.type || '资料'}${r.kind ? ` / ${r.kind}` : ''}`;
         lines.push(`资料 ID：${r.id}`);
-        lines.push(`类型：${r.type}${r.kind ? ` / ${r.kind}` : ''}`);
+        lines.push(`类型：${kindLabel}`);
         lines.push(`标题：${r.title || ''}`);
         lines.push(`来源：${r.source || '未知'}`);
         lines.push(`发布时间：${r.published_at || '未知'}`);
-        lines.push(`首次获取：${r.first_seen_at || '未知'}`);
+        if (r.first_seen_at) lines.push(`首次获取：${r.first_seen_at}`);
+        if (r.period) lines.push(`周期：${r.period}`);
+        if (r.visible_range) lines.push(`可见区间：${r.visible_range}`);
+        if (r.unit) lines.push(`单位：${r.unit || '未标注'}`);
+        if (r.adjust !== undefined) lines.push(`复权口径：${r.adjust || '不复权'}`);
         if (r.url) lines.push(`链接：${r.url}`);
         if (r.raw_path) lines.push(`原件位置：${r.raw_path}`);
         lines.push('内容：');
@@ -748,7 +814,99 @@ export class PiRuntime {
     return lines.join('\n');
   }
 
-  async submit({ text, clientRequestId, refs = [] }) {
+  async _resolveRefs(rawRefs, images) {
+    const list = Array.isArray(rawRefs) ? rawRefs : [];
+    const resolved = [];
+    const needMaterials = list.some((r) => typeof r === 'string' || (r && typeof r === 'object' && ['material', 'news', 'observation', 'evidence', 'event'].includes(String(r.kind || ''))));
+    const chartList = list.filter((r) => r && typeof r === 'object' && ['chart', 'dataset'].includes(String(r.kind || '').toLowerCase()));
+    const [mats, chartData] = await Promise.all([
+      needMaterials ? this.materials() : Promise.resolve(null),
+      Promise.all(chartList.map((r) => this.kline(String(r.symbol || '').trim(), String(r.interval || 'd').trim(), 400)
+        .then((data) => ({ ok: true, data })).catch((e) => ({ ok: false, error: e })))),
+    ]);
+    const byId = new Map((mats?.items || []).map((m) => [String(m.id), m]));
+    let chartCursor = 0;
+    for (const raw of list) {
+      let r = raw;
+      if (typeof r === 'string') r = { kind: 'material', id: r };
+      if (!r || typeof r !== 'object') continue;
+      const kind = String(r.kind || '').toLowerCase();
+      if (kind === 'chart' || kind === 'dataset') {
+        const symbol = String(r.symbol || '').trim();
+        const interval = String(r.interval || 'd').trim();
+        const entry = chartData[chartCursor++];
+        if (!entry || !entry.ok) throw (entry?.error || new WorkbenchError(500, 'data_helper_failed', '图表引用读取失败'));
+        const data = entry.data;
+        if (!data.bars || !data.bars.length) throw new WorkbenchError(400, 'reference_no_data', `图表引用没有本地数据：${symbol} ${interval}`);
+        let bars = data.bars;
+        if (r.start) bars = bars.filter((b) => b.date >= String(r.start));
+        if (r.end) bars = bars.filter((b) => b.date <= String(r.end));
+        if (!bars.length) throw new WorkbenchError(400, 'reference_empty_range', `图表引用区间没有数据：${symbol}`);
+        const first = bars[0], last = bars[bars.length - 1];
+        const hi = Math.max(...bars.map((b) => b.high));
+        const lo = Math.min(...bars.map((b) => b.low));
+        const content = [
+          `标的：${data.name} ${data.symbol}（${data.exchange_name || data.exchange || '交易所未知'}）`,
+          `周期：${data.interval_label || interval}；可见区间：${first.date} ~ ${last.date}（${bars.length} 根）`,
+          `最新：${last.date} 收盘 ${last.close}（来源 ${data.source_label || data.source || '未知'}；复权口径 ${data.adjust || '不复权'}）`,
+          `区间高/低：${hi} / ${lo}`,
+          `单位：${data.unit || '未标注'}`,
+        ].join('\n');
+        resolved.push({
+          kind: 'chart', id: `chart:${data.symbol}:${interval}`, title: `${data.name} ${data.symbol} · ${data.interval_label || interval}`,
+          source: data.source_label || data.source || '本地数据湖', published_at: `${last.date} 收盘`,
+          first_seen_at: data.updated_at || '', content, period: data.interval_label || interval,
+          visible_range: `${first.date} ~ ${last.date}`, unit: data.unit || '未标注', adjust: data.adjust || '',
+          url: '', raw_path: '', symbol: data.symbol, interval, _bars: bars,
+        });
+        continue;
+      }
+      if (kind === 'url') {
+        const url = String(r.url || r.value || '').trim();
+        if (!/^https?:\/\/[^\s]+$/i.test(url)) throw new WorkbenchError(400, 'bad_url', '网址格式不合法');
+        resolved.push({
+          kind: 'url', id: `url:${url}`, title: String(r.title || `网址 ${url.replace(/^https?:\/\//, '').slice(0, 48)}`),
+          source: '用户粘贴网址（未自动抓取）', published_at: '', first_seen_at: new Date().toISOString(),
+          content: `用户提供了网址，宿主未自动抓取页面内容。网址：${url}`, url, raw_path: '',
+        });
+        continue;
+      }
+      if (kind === 'attachment') {
+        const name = String(r.name || '附件').slice(0, 120);
+        const text = String(r.text || '').slice(0, MAX_REF_CHARS);
+        const mime = String(r.mime || '').slice(0, 100);
+        const isImage = /^image\//i.test(mime);
+        if (isImage && !(images && images.length)) {
+          resolved.push({
+            kind: 'attachment', id: `attachment:${name}`, title: name,
+            source: '用户附件（图片未发送）', published_at: '', first_seen_at: new Date().toISOString(),
+            content: `用户选择了图片附件 ${name}，但本次请求未包含图片内容；请让用户改用文字描述或上传文本文件。`, url: '', raw_path: '',
+          });
+        } else {
+          resolved.push({
+            kind: 'attachment', id: `attachment:${name}`, title: name,
+            source: '用户上传文本附件', published_at: '', first_seen_at: new Date().toISOString(),
+            content: text ? `文件名：${name}（${mime || 'text/plain'}）\n${text}` : `用户附件：${name}（${mime || '未知类型'}）`,
+            url: '', raw_path: '',
+          });
+        }
+        continue;
+      }
+      // material/news/evidence/event by local research db id
+      const mid = String(r.id || r.material_id || '');
+      const m = byId.get(mid);
+      if (!m) throw new WorkbenchError(400, 'unknown_reference', `引用的本地资料不存在：${mid || '(空)'}`);
+      resolved.push({
+        kind: 'story', id: String(m.id), title: m.title || '', source: m.source || '',
+        published_at: m.published_at || '', first_seen_at: m.first_seen_at || '',
+        url: m.url || '', raw_path: m.raw_path || '', content: m.content || m.summary || '',
+        material_type: m.type, material_kind: m.kind || '',
+      });
+    }
+    return resolved;
+  }
+
+  async submit({ text, clientRequestId, refs = [], images = [] }) {
     const rawText = String(text ?? '').trim();
     if (!rawText) throw new WorkbenchError(400, 'empty_message', '请输入问题或内容');
     if (rawText.length > MAX_PROMPT_CHARS) throw new WorkbenchError(400, 'message_too_long', '问题过长，请精简后再发送');
@@ -766,17 +924,36 @@ export class PiRuntime {
     const rec = { clientRequestId: rid, status: 'running', startedAt: new Date().toISOString(), error: '' };
     this.requests.set(rid, rec);
 
+    const modelInfo = this._modelInfo(session);
+    const cleanImages = [];
+    if (Array.isArray(images) && images.length) {
+      if (!modelInfo?.supportsImages) {
+        this.requests.delete(rid);
+        throw new WorkbenchError(400, 'image_not_supported', '当前模型不支持图片输入；请改用文字或文本文件。');
+      }
+      if (images.length > 4) { this.requests.delete(rid); throw new WorkbenchError(400, 'too_many_images', '图片附件最多 4 张'); }
+      for (const img of images) {
+        let data = String(img?.data || '');
+        let mimeType = String(img?.mimeType || 'image/png').toLowerCase();
+        const m = data.match(/^data:([^;]+);base64,(.*)$/s);
+        if (m) { mimeType = m[1].toLowerCase(); data = m[2]; }
+        if (!/^image\/(png|jpeg|jpg|webp)$/.test(mimeType) || !data) {
+          this.requests.delete(rid); throw new WorkbenchError(400, 'bad_image', '只支持 PNG/JPEG/WebP 图片');
+        }
+        if (data.length > 4_500_000) { this.requests.delete(rid); throw new WorkbenchError(413, 'image_too_large', '单张图片过大'); }
+        cleanImages.push({ type: 'image', data, mimeType: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType });
+      }
+    }
     let promptText;
+    let resolvedRefs = [];
     try {
-      const refIds = Array.isArray(refs) ? refs.map((x) => String(x?.id ?? x)).filter(Boolean) : [];
-      const mats = refIds.length ? await this.materials() : null;
-      const byId = new Map((mats?.items || []).map((m) => [m.id, m]));
-      const selected = refIds.map((id) => byId.get(id)).filter(Boolean);
-      promptText = this._buildPrompt(rawText, selected);
+      resolvedRefs = await this._resolveRefs(refs, cleanImages);
+      promptText = this._buildPrompt(rawText, resolvedRefs);
       this.emit('user_submitted', {
-        clientRequestId: rid, text: rawText, references: selected.map((m) => ({
-          id: m.id, type: m.type, title: m.title, source: m.source,
-          published_at: m.published_at, first_seen_at: m.first_seen_at, raw_path: m.raw_path || '',
+        clientRequestId: rid, text: rawText, references: resolvedRefs.map((r) => ({
+          id: r.id, kind: r.kind, type: r.material_type || r.kind, title: r.title, source: r.source,
+          published_at: r.published_at, first_seen_at: r.first_seen_at, raw_path: r.raw_path || '',
+          period: r.period || '', visible_range: r.visible_range || '', symbol: r.symbol || '', interval: r.interval || '',
         })), at: new Date().toISOString(),
       });
     } catch (e) {
@@ -785,7 +962,7 @@ export class PiRuntime {
     }
 
     Promise.resolve()
-      .then(() => session.prompt(promptText))
+      .then(() => session.prompt(promptText, cleanImages.length ? { images: cleanImages } : undefined))
       .then(() => {
         const lastAssistant = [...session.messages].reverse().find((m) => m.role === 'assistant');
         const aborted = rec.status === 'aborted' || lastAssistant?.stopReason === 'aborted';
@@ -856,7 +1033,7 @@ export class PiRuntime {
     const capabilities = this._capabilities(active?.session || null);
     return {
       app: {
-        name: 'thesisfolio', version: '0.4.1-trial', trial: true,
+        name: 'thesisfolio', version: '0.4.2-trial', trial: true,
         rootLabel: path.basename(this.root), legacyUrl: this.legacyUrl,
       },
       runtime: {

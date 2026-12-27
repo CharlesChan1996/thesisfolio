@@ -9,7 +9,7 @@
 - `docs/roadmap.md`：版本主题与验收摘要
 - `docs/architecture.md`：组件与数据流
 - `docs/UI_DESIGN.md`：旧版 pi-web 工作台 Widgets/Panels 设计（过渡对照）
-- `docs/workbench-trial.md`：v0.4.1 内部试用工作台说明、验收证据、兼容性与回退
+- `docs/workbench-trial.md`：v0.4.1–v0.4.2 内部试用工作台说明（含四屏原型/全局草稿）、验收证据、兼容性与回退
 - `docs/data.md`：Parquet schema、数据源限制、ensure 工作流
 - `docs/research-ledger.md`：研究数据库、事件/时间语义、决策与知识系统设计
 
@@ -32,9 +32,9 @@
 | pi 工具、面板、skills | `pi/thesisfolio/`（含 `workbench` 多 Tab 面板 + `research` 扩展 + skills） |
 | 工作台 UI 数据接口（today/watchlist/research/notes/news/review/data/kline/detail） | `scripts/ui_data.py` |
 | v0.4.1 内部试用宿主（Pi SDK 会话/SSE/确认框/安全） | `workbench/server.mjs`、`workbench/lib/pi-runtime.mjs`、`workbench/lib/session-snapshot.mjs` |
-| v0.4.1 研究页前端（暗色原型风格、本地资料/聊天/能力抽屉） | `workbench/public/` |
-| v0.4.1 本地资料只读接口与样例种子 | `scripts/workbench_data.py`、`fixtures/v0.4.1/` |
-| v0.4.1 试用启动与离线验收 | `scripts/launch_workbench.py`、`启动研究工作台（试用）.cmd`、`workbench/acceptance.mjs`、`workbench/tests/` |
+| v0.4.1–v0.4.2 四屏前端（数据/新闻/行情/研究、全局输入、引用/返回、能力/设置抽屉） | `workbench/public/` |
+| 本地资料/四屏只读接口与验收样例 | `scripts/workbench_data.py`（materials/workspace/kline/seed-demo）、`fixtures/v0.4.1/`、`fixtures/v0.4.2/` |
+| 试用启动与离线验收 | `scripts/launch_workbench.py`、`启动研究工作台（试用）.cmd`、`workbench/acceptance.mjs`、`workbench/acceptance_v042.mjs`、`workbench/tests/` |
 | vn.py 只读 Parquet 适配器 | `vnpy_duckdb/` |
 | 示例策略与配置 | `strategies/`、`configs/examples/` |
 | 历史海龟配置（需自带主连数据） | `configs/backtests/legacy/` |
@@ -71,8 +71,9 @@ python scripts/run_backtest.py configs/examples/sma_1m.toml --ensure-data
 # 环境自检
 python scripts/check_env.py
 
-# v0.4.1 内部试用工作台（真实 Pi SDK + 离线 mock 模型验收；不耗 API）
+# v0.4.1 / v0.4.2 内部试用工作台验收（真实 Pi SDK + 离线 mock 模型，不耗 API）
 node workbench/acceptance.mjs --report fixtures/v0.4.1/acceptance_report.json
+node workbench/acceptance_v042.mjs --report fixtures/v0.4.2/acceptance_report.json
 node --test workbench/tests/unit.test.mjs
 ```
 
@@ -83,7 +84,8 @@ node --test workbench/tests/unit.test.mjs
 - `pi` 扩展是**薄封装**：通过 `scripts/quant_api.py` 的 JSON/文本入口调用 Python，不要在 TypeScript 里重复业务逻辑。
 - pi 包在 `pi/thesisfolio/`，安装包路径为 `pi-agent/packages/thesisfolio`；`pi/settings.template.json` 指向 `./packages/thesisfolio`。
 - 不 fork `pi-web`；旧版仍用 `pi-web/v1/claim-ui` 的 web card，`placement: "panel"`，直到 v0.4.9 正式切换默认入口。
-- v0.4.1 内部试用工作台（`workbench/`）用 Pi SDK 驱动自建极简宿主：仅绑定 `127.0.0.1`，所有 `/api/*` 需本地令牌并校验 Host/Origin；前端不接触密钥；不新增任意命令执行/文件路径接口；危险工具需确认；同会话第二写入者只读；旧会话在副本打开、不修改原文件。旧启动脚本保持默认入口。
+- v0.4.1–v0.4.2 内部试用工作台（`workbench/`）用 Pi SDK 驱动自建极简宿主：仅绑定 `127.0.0.1`，所有 `/api/*` 需本地令牌并校验 Host/Origin；前端不接触密钥；不新增任意命令执行/文件路径接口；危险工具需确认；同会话第二写入者只读；旧会话在副本打开、不修改原文件。旧启动脚本保持默认入口。
+- v0.4.2 四屏严格对齐 Stitch 原型（统一外框/四 Tab/860px 全局输入/离线背景与字体回退，不引入 CDN）；数据/新闻/行情/研究只读本地数据；当前对象引用按页自动带入但移除后不自动补回；草稿/引用按 Pi 会话键保存在本机浏览器，刷新不串问题；未接通操作只提示不显示成功。
 - 改完数据/回测逻辑后，同时更新 `docs/data.md` 和对应测试。
 
 ## 开发规则

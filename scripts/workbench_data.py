@@ -232,11 +232,357 @@ def seed_demo(fixtures_dir: Path, data_dir: str | None = None, research_dir: str
     }
 
 
+
+_INSTRUMENT_NAMES: dict[str, tuple[str, str]] = {}
+_EXCHANGE_NAMES = {
+    "SHFE": "上海期货交易所", "DCE": "大连商品交易所", "CZCE": "郑州商品交易所",
+    "CFFEX": "中国金融期货交易所", "INE": "上海国际能源交易中心", "GFEX": "广州期货交易所",
+    "SSE": "上海证券交易所", "SZSE": "深圳证券交易所", "SEHK": "香港交易所",
+    "NASDAQ": "纳斯达克", "US": "美国市场", "CUSTOM": "自定义",
+}
+_INTERVAL_LABELS = {"d": "日线", "1m": "1分钟", "5m": "5分钟", "15m": "15分钟", "30m": "30分钟", "60m": "60分钟"}
+_FREQ_LABELS = {"1m": "分钟级", "5m": "分钟级", "15m": "分钟级", "30m": "分钟级", "60m": "分钟级", "d": "每日"}
+_KIND_LABELS = {"news": "新闻", "announcement": "公告", "macro": "宏观", "weather": "天气",
+                "market": "行情", "position": "持仓", "fundamental": "产业", "note": "笔记"}
+
+
+def _instrument_table() -> dict[str, tuple[str, str]]:
+    global _INSTRUMENT_NAMES
+    if _INSTRUMENT_NAMES:
+        return _INSTRUMENT_NAMES
+    table: dict[str, tuple[str, str]] = {}
+    try:
+        from thesisfolio import datacatalog
+        for code, name, ex in datacatalog.FUTURES_FALLBACK:
+            table[str(code).upper()] = (str(name), str(ex))
+        for code, name, ex in datacatalog.INDEX_DEFAULTS:
+            table[str(code)] = (str(name), str(ex))
+        for code, name, ex in datacatalog.ETF_DEFAULTS:
+            table[str(code)] = (str(name), str(ex))
+    except Exception:
+        pass
+    _INSTRUMENT_NAMES = table
+    return table
+
+
+def _instrument_meta(symbol: str, exchange: str = "") -> tuple[str, str]:
+    code = str(symbol or "").strip()
+    table = _instrument_table()
+    if code.upper() in table:
+        name, ex = table[code.upper()]
+        return name, exchange or ex
+    if code in table:
+        name, ex = table[code]
+        return name, exchange or ex
+    return code, exchange or ""
+
+
+def _exchange_name(exchange: str) -> str:
+    return _EXCHANGE_NAMES.get(str(exchange or "").upper(), str(exchange or ""))
+
+
+def _source_label(source: str) -> str:
+    src = str(source or "")
+    if src.startswith("fixture:"):
+        return "本地样例（模拟）"
+    return src or "未知来源"
+
+
+def _rel_path(raw_path: str, research_root: Path) -> str:
+    if not raw_path:
+        return ""
+    p = Path(str(raw_path))
+    if not p.is_absolute():
+        p = research_root / p
+    try:
+        return p.relative_to(research_root).as_posix()
+    except Exception:
+        return str(raw_path)
+
+
+def _market_metadata_from_research() -> dict[str, dict]:
+    """从本地 observation metadata 提取已标注的标的名称/单位/收盘时间，避免臆造单位。"""
+    out: dict[str, dict] = {}
+    db = paths.research_db()
+    for r in _read_db_rows(db, "SELECT metadata_json FROM observation ORDER BY COALESCE(published_at, first_seen_at) DESC LIMIT 200"):
+        meta = _parse_meta(r.get("metadata_json"))
+        m = meta.get("market") if isinstance(meta.get("market"), dict) else None
+        if not m or not m.get("symbol"):
+            continue
+        sym = str(m["symbol"]).upper()
+        if sym not in out:
+            out[sym] = {
+                "name": m.get("name"), "unit": m.get("unit"), "close": m.get("close"),
+                "close_at": m.get("close_at"), "simulated": bool(meta.get("simulated", False)),
+            }
+    return out
+
+
+def _local_market_rows(materials: dict) -> list[dict]:
+    from datetime import datetime
+    from thesisfolio import datalake
+    meta_map = _market_metadata_from_research()
+    entries = datalake.load_overview()
+    rows: list[dict] = []
+    wl_entries = materials.get("watchlist") or []
+    # 如果没有自选，保留空；概览/行情显示空状态，不偷偷引入未关注标的
+    for w in wl_entries:
+        code = str(w.get("code") or "").strip()
+        if not code:
+            continue
+        sym = code.split(":", 1)[-1]
+        intervals = sorted({str(e.get("interval")) for e in entries if str(e.get("symbol", "")).upper() == sym.upper() and e.get("interval")})
+        df = None
+        try:
+            df = datalake.query_bars(symbol=sym, interval="d")
+        except Exception:
+            df = None
+        meta = meta_map.get(sym.upper(), {})
+        name = meta.get("name") or w.get("name") or _instrument_meta(sym)[0]
+        exchange = ""
+        unit = meta.get("unit") or ""
+        row: dict = {
+            "code": code, "symbol": sym, "name": name,
+            "market": "futures" if (df is None or not len(df)) else str(df.iloc[-1].get("market") or "futures"),
+            "price": None, "change": None, "change_pct": None, "date": "", "time": "",
+            "source": "", "source_label": "", "exchange": exchange, "exchange_name": "",
+            "unit": unit, "spark": [], "intervals": intervals, "bars_count": 0, "simulated": False,
+        }
+        if df is not None and len(df):
+            last = df.iloc[-1]
+            prev = df.iloc[-2] if len(df) >= 2 else last
+            try:
+                price = float(last["close_price"])
+                prev_close = float(prev["close_price"])
+            except Exception:
+                price, prev_close = None, None
+            exchange = str(last.get("exchange") or "")
+            last_dt = str(last["datetime"])
+            date = last_dt[:10]
+            source = str(last.get("source") or "")
+            row.update({
+                "price": price,
+                "change": round(price - prev_close, 6) if price is not None and prev_close is not None else None,
+                "change_pct": round((price - prev_close) / prev_close * 100, 4) if price is not None and prev_close not in (None, 0) else None,
+                "date": date, "time": f"截至 {date} 收盘",
+                "source": source, "source_label": _source_label(source),
+                "exchange": exchange, "exchange_name": _exchange_name(exchange),
+                "spark": [round(float(x), 4) for x in df["close_price"].tail(20).tolist()],
+                "bars_count": int(len(df)), "intervals": intervals,
+                "simulated": source.startswith("fixture:") or bool(meta.get("simulated", False)),
+                "market": str(last.get("market") or row["market"]),
+            })
+            if meta.get("close_at"):
+                row["time"] = f"截至 {str(meta['close_at'])[11:16]} · {date}"
+            row["unit"] = unit
+        rows.append(row)
+    return rows
+
+
+def build_workspace(limit: int = 120) -> dict:
+    """四屏共享的数据快照（只读、不联网）：数据目录/新闻/行情/研究概览。"""
+    materials = load_materials(limit=limit)
+    items = materials.get("items") or []
+    datasets = materials.get("datasets") or []
+    updated_at = _now()
+
+    # ---- catalog ----
+    catalog: list[dict] = []
+    for d in datasets:
+        sym = str(d.get("symbol") or "")
+        ex = str(d.get("exchange") or "")
+        interval = str(d.get("interval") or "d")
+        base_name, _ = _instrument_meta(sym, ex)
+        if sym.upper().endswith("0") and "主连" not in base_name and not sym.isdigit():
+            base_name += "主连"
+        source = str(d.get("source") or "")
+        label = _INTERVAL_LABELS.get(interval, interval)
+        start = str(d.get("start") or "")[:10]
+        end = str(d.get("end") or "")[:10]
+        coverage = f"{start} ~ {end}" if start and end else "—"
+        catalog.append({
+            "id": f"ds:{sym}:{ex}:{interval}", "kind": "dataset", "name": f"{base_name}{label}",
+            "source": _source_label(source), "source_raw": source, "verified": not source.startswith("fixture:") and bool(source),
+            "coverage": coverage, "frequency": _FREQ_LABELS.get(interval, label),
+            "latest": end or "—", "status": "样例" if source.startswith("fixture:") else "已获取",
+            "acquired": True, "mine": False, "simulated": source.startswith("fixture:"),
+            "symbol": sym, "exchange": ex, "interval": interval, "count": int(d.get("count") or 0),
+            "description": f"本地 Parquet 数据湖 · {d.get('count')} 根 · 来源 {_source_label(source)}",
+            "ref": {"kind": "dataset", "symbol": sym, "exchange": ex, "interval": interval},
+        })
+    for it in items:
+        if it.get("type") not in ("observation", "evidence"):
+            continue
+        meta = it.get("metadata") or {}
+        published = it.get("published_at") or it.get("first_seen_at") or ""
+        kind_label = _KIND_LABELS.get(str(it.get("kind") or ""), str(it.get("kind") or "资料"))
+        source = str(it.get("source") or "未知来源")
+        coverage = str(meta.get("observed_period") or (published[:10] if published else "—"))
+        snippet = " ".join(str(it.get("content") or "").split())[:180]
+        catalog.append({
+            "id": f"mat:{it['id']}", "kind": "material", "name": str(it.get("title") or it["id"]),
+            "source": source, "source_raw": source, "verified": False,
+            "coverage": coverage or "—", "frequency": kind_label,
+            "latest": published or "—", "status": "样例" if it.get("simulated") else "已获取",
+            "acquired": True, "mine": True, "simulated": bool(it.get("simulated")),
+            "material_id": it["id"], "material_type": it.get("type"), "published_at": it.get("published_at") or "",
+            "first_seen_at": it.get("first_seen_at") or "", "url": it.get("url") or "",
+            "raw_path": it.get("raw_path") or "", "description": snippet,
+            "ref": {"kind": "material", "id": it["id"]},
+        })
+    catalog.sort(key=lambda r: (0 if r["kind"] == "dataset" else 1, str(r.get("latest") or "")), reverse=False)
+
+    # ---- news ----
+    news_items: list[dict] = []
+    for it in items:
+        if it.get("type") not in ("observation", "evidence"):
+            continue
+        news_items.append({
+            "id": it["id"], "type": it.get("type"), "kind": it.get("kind") or "news",
+            "kind_label": _KIND_LABELS.get(str(it.get("kind") or ""), "资料"),
+            "title": it.get("title") or "", "source": it.get("source") or "",
+            "published_at": it.get("published_at") or "", "first_seen_at": it.get("first_seen_at") or "",
+            "url": it.get("url") or "", "content": it.get("content") or "",
+            "metadata": it.get("metadata") or {}, "raw_path": it.get("raw_path") or "",
+            "raw_exists": it.get("raw_exists", False), "simulated": bool(it.get("simulated")),
+            "content_hash": it.get("content_hash") or "",
+            "sort_time": it.get("published_at") or it.get("first_seen_at") or "",
+        })
+    news_items.sort(key=lambda x: str(x.get("sort_time") or ""), reverse=True)
+    events = [it for it in items if it.get("type") == "event"]
+
+    # ---- market ----
+    market_rows = _local_market_rows(materials)
+    selected_market = next((r for r in market_rows if r.get("price") is not None), market_rows[0] if market_rows else None)
+
+    # ---- overview ----
+    latest_change = None
+    if news_items:
+        top = news_items[0]
+        # 从正文中剥离来源/发布时间/首次获取/标题等头部行，只保留事实正文；不编造摘要
+        body_lines = []
+        for line in str(top.get("content") or "").splitlines():
+            line_s = line.strip()
+            if not line_s:
+                continue
+            if line_s in (str(top.get("title") or "").strip(), str(top.get("source") or "").strip()):
+                continue
+            if line_s.startswith(("发布时间：", "发布时间:", "首次获取：", "首次获取:", "标题：", "标题:")):
+                continue
+            body_lines.append(line_s)
+        summary = " ".join(" ".join(body_lines).split())
+        latest_change = {
+            "id": top["id"], "type": top["type"], "kind": top["kind"], "title": top.get("title") or "",
+            "summary": summary[:220], "source": top.get("source") or "",
+            "published_at": top.get("published_at") or "", "first_seen_at": top.get("first_seen_at") or "",
+            "simulated": top.get("simulated", False), "url": top.get("url") or "",
+            "raw_path": top.get("raw_path") or "", "metadata": top.get("metadata") or {},
+        }
+    elif events:
+        ev = events[0]
+        latest_change = {
+            "id": ev["id"], "type": "event", "kind": "event", "title": ev.get("title") or "",
+            "summary": ev.get("summary") or "", "source": "研究库事件",
+            "published_at": ev.get("published_at") or "", "first_seen_at": ev.get("first_seen_at") or "",
+            "simulated": bool(ev.get("simulated")), "url": "", "raw_path": "", "metadata": {},
+            "status": ev.get("status") or "",
+        }
+    def _same_doc(a: dict, b: dict) -> bool:
+        if not a or not b:
+            return False
+        if a.get("id") and a.get("id") == b.get("id"):
+            return True
+        for key in ("url", "content_hash", "title"):
+            av, bv = str(a.get(key) or "").strip(), str(b.get(key) or "").strip()
+            if av and bv and av == bv:
+                return True
+        return False
+    key_news = []
+    for n in news_items:
+        if _same_doc(n, latest_change):
+            continue
+        key_news.append({
+            "id": n["id"], "title": n["title"], "source": n["source"],
+            "published_at": n["published_at"], "first_seen_at": n["first_seen_at"],
+            "kind": n["kind"], "kind_label": n["kind_label"], "simulated": n["simulated"],
+        })
+        if len(key_news) >= 4:
+            break
+    key_markets = [r for r in market_rows if r.get("price") is not None][:3]
+
+    # research records (for 研究记录 drawer; 只读 summary)
+    records = {"theses": [], "events": []}
+    db = paths.research_db()
+    for r in _read_db_rows(db, "SELECT id,title,symbol,topic,direction,confidence,status,updated_at FROM thesis ORDER BY updated_at DESC LIMIT 30"):
+        records["theses"].append(r)
+    records["events"] = [{"id": e.get("id"), "title": e.get("title"), "status": e.get("status"),
+                          "updated_at": e.get("first_seen_at") or ""} for e in events[:20]]
+
+    return {
+        "updated_at": updated_at,
+        "catalog": catalog,
+        "news": {"items": news_items, "events": events},
+        "market": {"rows": market_rows, "selected": selected_market.get("code") if selected_market else None},
+        "overview": {"latest_change": latest_change, "markets": key_markets, "news": key_news,
+                     "records": records, "has_any": bool(news_items or market_rows or datasets)},
+        "meta": {"materials": len(items), "datasets": len(datasets), "simulated_demo": any(it.get("simulated") for it in items)},
+    }
+
+
+def kline_payload(symbol: str, interval: str = "d", limit: int = 400) -> dict:
+    from thesisfolio import datalake
+    sym = str(symbol or "").strip()
+    interval = str(interval or "d").strip()
+    entries = datalake.load_overview()
+    available = sorted({str(e.get("interval")) for e in entries if str(e.get("symbol", "")).upper() == sym.upper() and e.get("interval")})
+    df = datalake.query_bars(symbol=sym, interval=interval)
+    meta_map = _market_metadata_from_research()
+    meta = meta_map.get(sym.upper(), {})
+    name, ex = _instrument_meta(sym)
+    name = meta.get("name") or name or sym
+    bars = []
+    source = ""
+    exchange = ex
+    adj = ""
+    market = ""
+    if df is not None and len(df):
+        df = df.tail(max(1, min(2000, int(limit))))
+        for _, r in df.iterrows():
+            bars.append({
+                "time": str(r["datetime"])[:16],
+                "date": str(r["datetime"])[:10],
+                "open": float(r["open_price"]), "high": float(r["high_price"]),
+                "low": float(r["low_price"]), "close": float(r["close_price"]),
+                "volume": float(r.get("volume", 0.0) or 0.0),
+                "turnover": float(r.get("turnover", 0.0) or 0.0),
+            })
+        last = df.iloc[-1]
+        source = str(last.get("source") or "")
+        exchange = str(last.get("exchange") or ex)
+        market = str(last.get("market") or "")
+        adj = str(last.get("adj") or "")
+    return {
+        "updated_at": _now(), "symbol": sym, "name": name,
+        "exchange": exchange, "exchange_name": _exchange_name(exchange),
+        "interval": interval, "interval_label": _INTERVAL_LABELS.get(interval, interval),
+        "bars": bars, "count": len(bars), "source": source, "source_label": _source_label(source),
+        "adjust": adj, "market": market, "unit": meta.get("unit") or "",
+        "simulated": source.startswith("fixture:") or bool(meta.get("simulated", False)),
+        "available_intervals": available,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="v0.4.1 工作台本地数据接口")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("materials")
     p.add_argument("--limit", type=int, default=50)
+    p = sub.add_parser("workspace")
+    p.add_argument("--limit", type=int, default=120)
+    p = sub.add_parser("kline")
+    p.add_argument("symbol")
+    p.add_argument("--interval", default="d")
+    p.add_argument("--limit", type=int, default=400)
     p = sub.add_parser("seed-demo")
     p.add_argument("--fixtures", default=str(ROOT / "fixtures" / "v0.4.1"))
     p.add_argument("--data-dir", default=None)
@@ -245,6 +591,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.cmd == "materials":
             out = load_materials(limit=args.limit)
+        elif args.cmd == "workspace":
+            out = build_workspace(limit=args.limit)
+        elif args.cmd == "kline":
+            out = kline_payload(args.symbol, args.interval, args.limit)
         elif args.cmd == "seed-demo":
             out = seed_demo(Path(args.fixtures), data_dir=args.data_dir, research_dir=args.research_dir)
         else:

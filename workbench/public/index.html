@@ -4,107 +4,218 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="thesisfolio-token" content="__THESISFOLIO_TOKEN__">
-  <title>thesisfolio · 研究（内部试用）</title>
+  <title>thesisfolio · 投研工作台</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <div class="backdrop" aria-hidden="true"></div>
+  <div class="backdrop" aria-hidden="true">
+    <img src="/assets/dusk-mountains.png" alt="">
+    <div class="backdrop-dim"></div>
+  </div>
+
   <header class="topbar">
-    <div class="brand" aria-label="thesisfolio">thesisfolio <span class="trial-badge">v0.4.1 内部试用</span></div>
-    <nav class="primary-tabs" aria-label="一级投研视图">
-      <button class="tab" disabled title="v0.4.2 接入">数据</button>
-      <button class="tab" disabled title="v0.4.2 接入">新闻</button>
-      <button class="tab" disabled title="v0.4.2 接入">行情</button>
-      <button class="tab active" aria-current="page">研究</button>
+    <button class="brand" id="brand-home" type="button" aria-label="thesisfolio，返回研究首页">thesisfolio</button>
+    <nav aria-label="主导航">
+      <div class="primary-tabs" role="tablist" aria-label="一级投研视图">
+        <button class="tab" role="tab" id="tab-data" data-tab="data" aria-selected="false" type="button">数据</button>
+        <button class="tab" role="tab" id="tab-news" data-tab="news" aria-selected="false" type="button">新闻</button>
+        <button class="tab" role="tab" id="tab-market" data-tab="market" aria-selected="false" type="button">行情</button>
+        <button class="tab active" role="tab" id="tab-research" data-tab="research" aria-selected="true" type="button">研究</button>
+      </div>
     </nav>
     <div class="top-actions">
-      <button id="capabilities-btn" class="ghost-btn" type="button" title="查看实际加载的 Pi 能力">能力</button>
-      <button id="settings-btn" class="ghost-btn" type="button" title="查看本地运行信息">设置</button>
+      <button id="settings-btn" class="icon-btn" type="button" aria-label="打开设置" title="设置">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.65 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9c.3.63.93 1.03 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03Z"/></svg>
+      </button>
     </div>
   </header>
 
-  <main class="workspace">
-    <aside class="side-panel" aria-label="本地资料与行情">
-      <section class="panel-block">
-        <div class="section-head">
+  <div id="return-bar" class="return-bar" hidden>
+    <button id="return-btn" type="button">← 返回原回答</button>
+    <span id="return-label" class="muted small"></span>
+  </div>
+
+  <main class="screen-root">
+    <!-- ================= 数据 ================= -->
+    <section id="screen-data" class="screen data-screen" data-screen="data" aria-label="数据目录" hidden>
+      <div class="catalog-head">
+        <div>
+          <h1>数据目录</h1>
+          <p class="screen-sub">本地数据湖与研究资料只读目录；来源添加与个人来源在 v0.4.7 接入。</p>
+        </div>
+        <button id="add-source-btn" class="outline-btn" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span>添加来源</span>
+        </button>
+      </div>
+      <div class="filter-strip">
+        <label class="search-box" for="catalog-search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.4-3.4"/></svg>
+          <input id="catalog-search" type="search" placeholder="搜索数据集名称或来源" aria-label="筛选数据集名称或来源" autocomplete="off">
+        </label>
+        <div class="segmented" role="group" aria-label="数据目录筛选">
+          <button type="button" class="seg-btn active" data-catalog-filter="all">全部</button>
+          <button type="button" class="seg-btn" data-catalog-filter="acquired">已获取</button>
+          <button type="button" class="seg-btn" data-catalog-filter="mine">我的来源</button>
+        </div>
+      </div>
+      <section class="panel table-panel" aria-label="数据集列表">
+        <div class="table-scroll">
+          <table class="catalog-table">
+            <thead>
+              <tr>
+                <th scope="col">数据名称</th>
+                <th scope="col">来源</th>
+                <th scope="col">覆盖范围</th>
+                <th scope="col">更新频率</th>
+                <th scope="col">最近更新</th>
+                <th scope="col" class="align-right">状态</th>
+              </tr>
+            </thead>
+            <tbody id="catalog-tbody">
+              <tr><td colspan="6" class="table-state">加载本地数据目录…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <!-- ================= 新闻 ================= -->
+    <section id="screen-news" class="screen news-screen two-col" data-screen="news" aria-label="新闻" hidden>
+      <section class="panel news-stream-panel" aria-label="新闻时间流">
+        <div class="panel-toolbar">
+          <label class="search-box" for="news-search">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.4-3.4"/></svg>
+            <input id="news-search" type="search" placeholder="搜索资讯" aria-label="搜索新闻标题或来源" autocomplete="off">
+          </label>
+          <div class="segmented" role="group" aria-label="新闻筛选">
+            <button type="button" class="seg-btn active" data-news-filter="all">全部</button>
+            <button type="button" class="seg-btn" data-news-filter="watch" title="按当前自选标的筛选；持续跟踪在 v0.4.6 接入">关注</button>
+          </div>
+        </div>
+        <div id="news-list" class="news-list"></div>
+      </section>
+      <article id="news-reader" class="panel news-reader" aria-label="新闻阅读区"></article>
+    </section>
+
+    <!-- ================= 行情 ================= -->
+    <section id="screen-market" class="screen market-screen two-col" data-screen="market" aria-label="行情" hidden>
+      <aside class="panel watch-panel" aria-label="自选行情列表">
+        <div class="panel-toolbar">
+          <label class="search-box" for="watchlist-search">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.4-3.4"/></svg>
+            <input id="watchlist-search" type="search" placeholder="搜索品种或代码" aria-label="搜索品种、合约或股票代码" autocomplete="off">
+          </label>
+          <button id="add-watch-btn" class="square-btn" type="button" aria-label="添加自选品种" title="添加自选在 v0.4.5 完善；当前只读已有自选">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+        <div id="watchlist-list" class="watch-list"></div>
+      </aside>
+      <section class="panel chart-panel" aria-label="核心行情图表">
+        <div id="market-header" class="market-header"></div>
+        <div class="chart-toolbar">
+          <div id="market-periods" class="periods" role="tablist" aria-label="K 线周期"></div>
+          <div class="chart-tools">
+            <button id="chart-tool-overlay" class="text-btn" type="button" title="叠加比较在 v0.4.4+ 接入">叠加比较</button>
+            <button id="chart-tool-indicator" class="text-btn" type="button" title="指标在 v0.4.5 接入">指标</button>
+            <button id="chart-tool-derived" class="text-btn" type="button" title="衍生分析在 v0.6.1 接入">衍生分析</button>
+            <span id="chart-source-label" class="source-label"></span>
+          </div>
+        </div>
+        <div id="market-chart" class="chart-area" aria-label="K 线图"></div>
+        <div id="chart-foot" class="chart-foot"></div>
+      </section>
+    </section>
+
+    <!-- ================= 研究 ================= -->
+    <section id="screen-research" class="screen research-screen" data-screen="research" aria-label="研究" hidden>
+      <div id="research-overview" class="research-overview"></div>
+      <div id="research-thread" class="research-thread" hidden>
+        <div class="thread-head">
           <div>
-            <h2>本地资料</h2>
-            <p class="muted small">只读本地研究库与原始快照，不访问网络</p>
+            <span class="eyebrow-label">当前研究对话</span>
+            <span id="thread-meta" class="muted small"></span>
           </div>
-          <button id="refresh-materials" class="ghost-btn small-btn" type="button">刷新</button>
-        </div>
-        <div id="materials-list" class="materials-list" aria-live="polite"></div>
-      </section>
-      <section class="panel-block">
-        <div class="section-head"><h2>本地行情与数据</h2></div>
-        <div id="local-market" class="local-market"></div>
-      </section>
-    </aside>
-
-    <section class="research-main" aria-label="研究对话">
-      <div class="session-bar">
-        <label for="session-select" class="muted small">会话</label>
-        <select id="session-select" aria-label="切换本地 Pi 会话"></select>
-        <button id="new-session" class="ghost-btn small-btn" type="button">新会话</button>
-        <span id="session-meta" class="muted small"></span>
-      </div>
-      <div id="readonly-banner" class="banner warn" hidden></div>
-      <div id="model-banner" class="banner info" hidden></div>
-      <div id="system-notice" class="banner error" hidden></div>
-
-      <div id="transcript" class="transcript" aria-live="polite">
-        <div class="empty-overview" id="empty-overview">
-          <p class="eyebrow">内部试用 · 本地证据优先</p>
-          <h1>从本地资料开始一次可追溯的研究问答</h1>
-          <p class="lead">在左侧打开或引用本地资料，在底部提出问题。回答会经 Pi SDK 流式返回；中间工具日志默认折叠，结果保留模型与时间信息。未配置模型或断网时，仍可阅读本地资料和行情。</p>
-          <div class="overview-grid">
-            <div class="mini-card"><b>本地证据</b><span id="overview-materials">读取中…</span></div>
-            <div class="mini-card"><b>本地行情</b><span id="overview-market">读取中…</span></div>
-            <div class="mini-card"><b>可用能力</b><span id="overview-capabilities">读取中…</span></div>
-          </div>
-          <div class="hint-row">
-            <span class="chip">样例 A：豆粕到港周报（仅在演示/验收数据中显示）</span>
-            <span class="chip">停止后状态保留</span>
-            <span class="chip">关闭重开可继续最近会话</span>
+          <div class="thread-actions">
+            <button id="back-to-overview-btn" class="text-btn" type="button">返回概览</button>
           </div>
         </div>
+        <div id="banners" class="banner-stack"></div>
+        <div id="transcript" class="transcript" aria-live="polite"></div>
+        <div id="run-status" class="run-status" role="status" aria-live="polite"></div>
       </div>
-      <div id="run-status" class="run-status" role="status" aria-live="polite"></div>
+      <div id="research-banners" class="banner-stack"></div>
     </section>
   </main>
 
-  <footer class="composer" aria-label="提问输入区">
-    <div id="ref-chips" class="ref-chips" aria-label="已引用资料"></div>
-    <div class="composer-box">
-      <textarea id="prompt" rows="1" maxlength="20000" placeholder="提出问题、输入品种或粘贴资料" aria-label="研究问题"></textarea>
-      <div class="composer-actions">
-        <button id="send-btn" class="primary-btn" type="button">发送</button>
-        <button id="stop-btn" class="danger-btn" type="button" hidden>停止</button>
+  <!-- 研究记录 slide-over -->
+  <aside id="research-drawer" class="slide-drawer research-drawer" hidden aria-label="研究记录">
+    <div class="drawer-head">
+      <span class="drawer-title">研究记录</span>
+      <button id="close-research-drawer" class="icon-btn small-icon" type="button" aria-label="关闭研究记录">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="drawer-section-head">
+      <span class="muted small">研究问题（Pi 会话）</span>
+      <button id="new-question-btn" class="pill-btn" type="button">＋ 新问题</button>
+    </div>
+    <div id="session-list" class="session-list"></div>
+    <div class="drawer-section-head"><span class="muted small">本地研究记录</span></div>
+    <div id="research-records" class="research-records"></div>
+  </aside>
+
+  <!-- 全局输入栏（四屏共用、跨页保留） -->
+  <footer class="composer" aria-label="全局 AI 投研输入框">
+    <div class="composer-inner">
+      <div id="ref-chips" class="ref-chips" aria-label="当前引用"></div>
+      <div class="composer-row">
+        <button id="attach-btn" class="attach-btn" type="button" aria-label="添加文件、截图或网址作为上下文" title="添加文件、截图或网址">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <textarea id="prompt" rows="1" maxlength="20000" placeholder="提出问题、输入品种或粘贴资料" aria-label="全局 AI 投研输入框"></textarea>
+        <button id="stop-btn" class="stop-btn" type="button" hidden aria-label="停止生成">停止</button>
+        <button id="send-btn" class="send-btn" type="button" aria-label="发送研究提问" title="发送（Enter）">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        </button>
+      </div>
+      <div class="composer-sub">
+        <span id="composer-hint" class="muted small">四屏共用一个草稿；发送时才把当前可见引用交给研究。</span>
+        <span id="composer-session" class="muted small"></span>
+      </div>
+      <div id="attach-menu" class="attach-menu" hidden>
+        <button id="attach-file-btn" type="button">上传文件 / 图片…</button>
+        <div class="attach-note">支持多行文本、文本/表格/图片文件、粘贴网址或截图。图片将按当前模型能力处理，不会强行塞入请求。</div>
       </div>
     </div>
-    <div class="composer-hint">发送时才把当前可见引用交给研究；发送失败会保留草稿。仅本机 127.0.0.1 可访问。</div>
+    <input id="file-input" type="file" multiple accept=".txt,.md,.csv,.json,.tsv,image/png,image/jpeg,image/webp" hidden>
   </footer>
+
+  <!-- 通用详情/设置抽屉 -->
+  <aside id="drawer" class="slide-drawer generic-drawer" hidden aria-label="详情">
+    <div class="drawer-head">
+      <span id="drawer-title" class="drawer-title">详情</span>
+      <button id="drawer-close" class="icon-btn small-icon" type="button" aria-label="关闭详情">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div id="drawer-body" class="drawer-body"></div>
+  </aside>
+  <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+  <div id="drawer-backdrop-2" class="drawer-backdrop back-2" hidden></div>
 
   <dialog id="dialog-modal" class="modal" aria-labelledby="dialog-title">
     <form method="dialog" id="dialog-form">
       <h2 id="dialog-title">需要确认</h2>
-      <p id="dialog-message"></p>
       <div id="dialog-body"></div>
       <div class="modal-actions">
-        <button id="dialog-cancel" class="ghost-btn" type="button">取消</button>
+        <button id="dialog-cancel" class="outline-btn" type="button">取消</button>
         <button id="dialog-ok" class="primary-btn" type="button">确认</button>
       </div>
     </form>
   </dialog>
 
-  <aside id="drawer" class="drawer" hidden aria-label="详情抽屉">
-    <div class="drawer-head">
-      <h2 id="drawer-title">详情</h2>
-      <button id="drawer-close" class="ghost-btn" type="button">关闭</button>
-    </div>
-    <div id="drawer-body" class="drawer-body"></div>
-  </aside>
-  <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <script type="module" src="/app.js"></script>
 </body>

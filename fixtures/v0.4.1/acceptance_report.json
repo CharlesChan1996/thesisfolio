@@ -1,5 +1,5 @@
 {
-  "startedAt": "2026-12-27T06:36:25.233Z",
+  "startedAt": "2026-12-27T07:11:22.416Z",
   "node": "v26.13.1",
   "checks": [
     {
@@ -10,12 +10,12 @@
     {
       "name": "宿主可加载 Pi SDK 并自动创建/恢复会话",
       "ok": true,
-      "detail": "2026-12-27T06-36-36-541Z_01a2b637-233b-73bf-8a42-3486be9bdfe5.jsonl"
+      "detail": "2026-12-27T07-11-34-356Z_01a2b657-25d1-7719-a97c-9f8b9eb4dfb0.jsonl"
     },
     {
       "name": "模型来自现有 Pi 设置（mock provider）",
       "ok": true,
-      "detail": "{\"provider\":\"mock\",\"id\":\"mock-chat\",\"name\":\"Mock Chat\"}"
+      "detail": "{\"provider\":\"mock\",\"id\":\"mock-chat\",\"name\":\"Mock Chat\",\"supportsImages\":false}"
     },
     {
       "name": "复用 thesisfolio 扩展工具（行情 + 研究）",
@@ -130,7 +130,7 @@
     {
       "name": "关闭工作台再打开可恢复同一会话",
       "ok": true,
-      "detail": "4c4b79c7998c3007 / 17"
+      "detail": "b71f48831d6bef44 / 17"
     },
     {
       "name": "恢复后继续原话题，追加到同一会话",
@@ -140,7 +140,7 @@
     {
       "name": "同一会话第二个窗口只读，避免双写",
       "ok": true,
-      "detail": "同一会话已在另一个窗口/进程打开（PID 40000）；当前只读展示，不写入、不改动原文件"
+      "detail": "同一会话已在另一个窗口/进程打开（PID 67652）；当前只读展示，不写入、不改动原文件"
     },
     {
       "name": "旧会话样本打开：展示分支、历史工具结果与缺失附件",
@@ -184,14 +184,14 @@
     }
   ],
   "baseline": {
-    "oldDataCommandMs": 2224,
-    "oldResearchQueryMs": 302,
+    "oldDataCommandMs": 2342,
+    "oldResearchQueryMs": 313,
     "oldDatasets": 1,
     "oldResearchMatches": 2,
     "note": "v0.4.0 需要分别调用 ui_data.py data 与 research.py query，并人工衔接；新工作台一次 /api/materials 返回资料与行情。",
-    "newMaterialsMs": 1908
+    "newMaterialsMs": 1996
   },
-  "finishedAt": "2026-12-27T06:37:08.200Z",
+  "finishedAt": "2026-12-27T07:12:07.145Z",
   "passed": true,
   "summary": "36/36 checks passed",
   "environment": {
