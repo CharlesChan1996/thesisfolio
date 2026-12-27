@@ -42,13 +42,49 @@ def _port_free(port: int) -> bool:
         s.close()
 
 
+_SDK_REL = Path("node_modules") / "@earendil-works" / "pi-coding-agent" / "dist" / "index.js"
+
+
 def _find_sdk() -> Path | None:
-    for value in (os.environ.get("THESISFOLIO_PI_SDK"),):
-        if value and Path(value).expanduser().exists():
-            return Path(value).expanduser().resolve()
-    p = ROOT / "runtime" / "pi-web" / "node_modules" / "@earendil-works" / "pi-coding-agent" / "dist" / "index.js"
-    if p.exists():
-        return p
+    """按顺序查找：环境变量 → 本安装包 runtime → 本机安装的 Pi Web。"""
+    candidates: list[Path] = []
+    for value in (os.environ.get("THESISFOLIO_PI_SDK"), os.environ.get("PI_WEB_APP_DIR")):
+        if value:
+            p = Path(value).expanduser()
+            candidates.append(p / _SDK_REL if p.is_dir() and not p.name.endswith(".js") else p)
+    candidates.append(ROOT / "runtime" / "pi-web" / _SDK_REL)
+    home = Path.home()
+    local = Path(os.environ.get("LOCALAPPDATA", "")) if os.environ.get("LOCALAPPDATA") else None
+    direct_bases = [home / "Documents", home / "Downloads", home]
+    if local:
+        direct_bases += [local / "Programs", local / "Pi Web", local]
+    for base in direct_bases:
+        if not base.exists():
+            continue
+        for pattern in (
+            "Pi-Web*/Pi Web/payload/app",
+            "PiWeb*/Pi Web/payload/app",
+            "Pi Web*/payload/app",
+            "*/Pi Web/payload/app",
+            "*/Pi-Web*/Pi Web/payload/app",
+        ):
+            try:
+                for app in base.glob(pattern):
+                    candidates.append(app / _SDK_REL)
+            except Exception:
+                pass
+    # 环境变量可能直接指向 Pi Web 的 payload/app 目录
+    env_app = os.environ.get("PI_WEB_APP_DIR")
+    if env_app:
+        p = Path(env_app).expanduser()
+        candidates.append(p / _SDK_REL)
+        candidates.append(p / "payload" / "app" / _SDK_REL)
+    for p in candidates:
+        try:
+            if p.exists() and p.is_file():
+                return p.resolve()
+        except Exception:
+            continue
     return None
 
 
@@ -59,12 +95,52 @@ def _node_exe() -> str | None:
     return shutil.which("node")
 
 
+def _python_works(path: str) -> bool:
+    try:
+        p = subprocess.run([path, "-c", "import pandas, duckdb"], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=10)
+        return p.returncode == 0
+    except Exception:
+        return False
+
+
 def _python_exe() -> str:
+    """选择能读取 Parquet 数据湖的 Python：显式环境变量 → 安装目录 → 本机 QuantStudio 便携 Python → 当前 Python。"""
+    candidates: list[str] = []
     env = os.environ.get("THESISFOLIO_PYTHON") or os.environ.get("QS_PYTHON")
     if env:
-        return env
+        candidates.append(env)
     bundled = ROOT / "python" / ("python.exe" if sys.platform == "win32" else "bin/python3")
-    return str(bundled) if bundled.exists() else sys.executable
+    candidates.append(str(bundled))
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        candidates.append(str(Path(local) / "QuantStudio" / "python" / ("python.exe" if sys.platform == "win32" else "bin/python3")))
+    candidates.append(sys.executable)
+    for c in candidates:
+        if c and Path(c).exists() and _python_works(c):
+            return c
+    return sys.executable
+
+
+def _find_agent_dir(explicit: str | None) -> Path | None:
+    candidates: list[Path] = []
+    if explicit:
+        candidates.append(Path(explicit).expanduser())
+    env = os.environ.get("PI_CODING_AGENT_DIR")
+    if env:
+        candidates.append(Path(env).expanduser())
+    candidates.append(ROOT / "pi-agent")
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        candidates.append(Path(local) / "QuantStudio" / "pi-agent")
+    candidates.append(Path.home() / ".pi" / "agent")
+    for c in candidates:
+        try:
+            if c.exists() and c.is_dir():
+                return c.resolve()
+        except Exception:
+            continue
+    return None
 
 
 def _running_port(port_file: Path) -> int | None:
@@ -126,16 +202,18 @@ def main(argv: list[str] | None = None) -> int:
     sdk = Path(args.pi_sdk).expanduser().resolve() if args.pi_sdk else _find_sdk()
     if not sdk:
         print("[错误] 找不到 Pi SDK（@earendil-works/pi-coding-agent）。")
-        print("       安装包环境应存在 runtime/pi-web/node_modules/...；开发环境可设置 THESISFOLIO_PI_SDK。")
+        print("       已检查 runtime/pi-web、本机 Pi Web（如 Documents/Pi-Web-windows-x64）与 APP 环境变量。")
+        print("       也可设置 THESISFOLIO_PI_SDK 指向 pi-coding-agent/dist/index.js。")
         return 1
 
-    agent_dir = Path(args.agent_dir).expanduser().resolve() if args.agent_dir else Path(
-        os.environ.get("PI_CODING_AGENT_DIR") or (ROOT / "pi-agent")
-    ).expanduser().resolve()
-    if not agent_dir.exists():
-        print(f"[错误] 找不到 Pi 配置目录：{agent_dir}")
-        print("       可用 --agent-dir 指定现有 pi-agent 目录（含 settings.json / auth.json）。")
+    agent_dir = _find_agent_dir(args.agent_dir)
+    if agent_dir is None:
+        print("[错误] 找不到 Pi 配置目录（pi-agent）。")
+        print("       可用 --agent-dir 指定现有 pi-agent 目录（含 settings.json / auth.json）；或先运行旧版「首次运行向导」配置模型。")
         return 1
+    print(f"[信息] Pi 配置目录：{agent_dir}")
+    print(f"[信息] Python：{args.python or _python_exe()}")
+    print(f"[信息] Pi SDK：{sdk}")
 
     chosen = args.port
     if chosen is None:

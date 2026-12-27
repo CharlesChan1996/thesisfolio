@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -28,6 +29,20 @@ export async function resolvePiSdk({ root, sdkPath }) {
   if (process.env.PI_SDK_PATH) candidates.push(process.env.PI_SDK_PATH);
   if (root) candidates.push(path.join(root, 'runtime', 'pi-web', 'node_modules', '@earendil-works', 'pi-coding-agent', 'dist', 'index.js'));
   candidates.push(path.join(process.cwd(), 'node_modules', '@earendil-works', 'pi-coding-agent', 'dist', 'index.js'));
+  try {
+    const home = os.homedir();
+    const local = process.env.LOCALAPPDATA || '';
+    const bases = [path.join(home, 'Documents'), path.join(home, 'Downloads'), home, ...(local ? [path.join(local, 'Programs'), local] : [])];
+    for (const base of bases) {
+      let names = [];
+      try { names = fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory() && d.name.toLowerCase().startsWith('pi-web')).map((d) => d.name); } catch { /* ignore */ }
+      for (const name of names) {
+        const d = path.join(base, name);
+        candidates.push(path.join(d, 'Pi Web', 'payload', 'app', 'node_modules', '@earendil-works', 'pi-coding-agent', 'dist', 'index.js'));
+        candidates.push(path.join(d, 'payload', 'app', 'node_modules', '@earendil-works', 'pi-coding-agent', 'dist', 'index.js'));
+      }
+    }
+  } catch { /* ignore */ }
   for (const c of candidates) {
     if (!c) continue;
     const resolved = path.resolve(c);
