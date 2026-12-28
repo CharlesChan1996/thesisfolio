@@ -454,9 +454,9 @@ async function openCatalogDrawer(id) {
       <h3>最近样本（最多 5 条）</h3><div id="drawer-sample">读取中…</div>
       <div class="drawer-actions"><button id="drawer-open-market" class="primary-btn" type="button">打开行情</button></div>`;
     showGenericDrawer();
-    $('drawer-open-market').addEventListener('click', () => { closeGenericDrawer(); openMarket(pageCurrentSymbol(row.symbol), row.interval, { attach: true }); });
+    $('drawer-open-market').addEventListener('click', () => { closeGenericDrawer(); openMarket(pageCurrentSymbol(row.exchange ? `${row.symbol}.${row.exchange}` : row.symbol), row.interval, { attach: true }); });
     try {
-      const k = await api(`/api/kline?symbol=${encodeURIComponent(row.symbol)}&interval=${encodeURIComponent(row.interval)}&limit=5`);
+      const k = await api(`/api/kline?symbol=${encodeURIComponent(row.exchange ? `${row.symbol}.${row.exchange}` : row.symbol)}&interval=${encodeURIComponent(row.interval)}&limit=5`);
       const box = $('drawer-sample');
       if (!box) return;
       const bars = (k.bars || []).slice(-5);
@@ -871,7 +871,7 @@ function renderMarketScreen() {
   const sourceLabel = $('chart-source-label');
   if (!header || !chart) return;
   const row = (workspace?.market?.rows || []).find((r) => r.code === view.market.symbol) || null;
-  const k = klineData && String(klineData.symbol).toUpperCase() === String(view.market.symbol || '').toUpperCase() ? klineData : null;
+  const k = klineData && [klineData.symbol, klineData.vt_symbol].some((v) => String(v || '').toUpperCase() === String(view.market.symbol || '').toUpperCase()) ? klineData : null;
   const name = k?.name || row?.name || view.market.symbol || '选择标的';
   const exchangeName = k?.exchange_name || row?.exchange_name || '';
   const last = k?.bars?.[k.bars.length - 1] || null;
@@ -1083,8 +1083,8 @@ function syncChartRef() {
   const w = clampMarketWindow(k.bars);
   const first = k.bars[w.start], last = k.bars[w.end];
   const ref = {
-    key: `chart:${k.symbol}:${k.interval}`,
-    kind: 'chart', symbol: k.symbol, interval: k.interval,
+    key: `chart:${k.vt_symbol || k.symbol}:${k.interval}`,
+    kind: 'chart', symbol: k.vt_symbol || k.symbol, interval: k.interval,
     title: `${k.name || k.symbol} ${k.symbol} · ${k.interval_label || k.interval}`,
     period: k.interval_label || k.interval,
     start: first.date, end: last.date,

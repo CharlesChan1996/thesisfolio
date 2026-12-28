@@ -25,12 +25,41 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from thesisfolio import datacatalog as cat  # noqa: E402
-from thesisfolio import datalake, paths  # noqa: E402
+from thesisfolio import datalake, paths, result_feedback  # noqa: E402
 from thesisfolio.research_store import ResearchStore, normalize_dt, now_iso  # noqa: E402
 
 WATCHLIST_FILE = lambda: datalake.DATA_DIR / "watchlist.json"  # noqa: E731
 _NEWS_KINDS = ("news", "announcement", "macro", "weather", "market", "position", "fundamental")
 _INDEX_CODES = {c for c, _, _ in cat.INDEX_DEFAULTS}
+
+
+def _qualified_code(entry) -> str:
+    """自选条目带 market/exchange 时保留消歧信息：裸代码有歧义才加市场
+    前缀（stock:000001），无歧义代码保持原样，不丢已有选择。"""
+    if not isinstance(entry, dict):
+        return str(entry).strip()
+    code = str(entry.get("code") or entry.get("symbol") or "").strip()
+    if not code or ":" in code or "." in code:
+        return code
+    market, exchange = entry.get("market"), entry.get("exchange")
+    identity = entry.get("identity") if isinstance(entry.get("identity"), dict) else {}
+    market = market or identity.get("market")
+    exchange = exchange or identity.get("exchange")
+    if not market and not exchange:
+        return code
+    from thesisfolio.symbol_identity import AmbiguousSymbolError, resolve_symbol
+    try:
+        resolve_symbol(code)
+        return code  # 裸代码本身无歧义
+    except AmbiguousSymbolError:
+        try:
+            ident = resolve_symbol(code, market=market, exchange=exchange)
+        except Exception:
+            return code
+        prefix = "idx" if ident.market == "index" else ident.market
+        return f"{prefix}:{ident.symbol}"
+    except Exception:
+        return code
 
 
 def _watchlist_codes() -> list[str]:
@@ -42,7 +71,7 @@ def _watchlist_codes() -> list[str]:
         if isinstance(data, list):
             out = []
             for x in data:
-                code = str(x.get("code") if isinstance(x, dict) else x).strip()
+                code = _qualified_code(x)
                 if code and code not in out:
                     out.append(code)
             return out
@@ -63,20 +92,23 @@ def _market_of(code: str) -> str:
 
 
 def _spark(code: str, limit: int = 20) -> list[float]:
+    # 经统一身份选唯一数据集；同号多份未消歧时不混读，返回空
     candidates = [str(code)]
-    c = str(code).upper()
-    if c.isalnum() and not c[-1].isdigit() and c.isalpha():
-        candidates.append(c + "0")
-    elif c and c[-1].isalnum() and c not in ("0",) and c.isalpha():
-        pass
-    # 期货品种如 JM -> JM0（主连）
-    if c.isalpha():
-        candidates.append(c + "0")
+    if str(code).isalpha():  # 期货品种如 JM -> JM0（主连）
+        candidates.append(str(code).upper() + "0")
     for sym in candidates:
         try:
-            df = datalake.query_bars(symbol=sym, interval="d")
+            selected = result_feedback.select_dataset(sym, "d")
+            entry = selected["entry"]
+            if selected["needs_choice"] or entry is None:
+                continue
+            df = datalake.query_bars(
+                symbol=entry["symbol"], interval="d",
+                exchange=entry.get("exchange") or None,
+                market=entry.get("market") or None)
             if df is not None and len(df):
-                return [round(float(x), 4) for x in df["close_price"].tail(limit).tolist()]
+                return [round(float(x), 4)
+                        for x in df["close_price"].tail(limit).tolist()]
         except Exception:
             continue
     return []
@@ -97,11 +129,18 @@ def _quote_row(code: str, pool: dict | None = None, spark: bool = True) -> dict:
     change_pct = q.get("change_pct")
     name = q.get("name") or code
     row = {
-        "code": code, "symbol": code, "name": name, "market": _market_of(code),
+        "code": code, "symbol": code, "name": name,
+        "market": "ambiguous" if q.get("needs_choice") else _market_of(
+            code.split(":", 1)[-1].split(".", 1)[0]),
         "price": price if price else None,
         "change": q.get("change"), "change_pct": change_pct,
         "source": q.get("source") or "none", "time": q.get("time") or "",
+        "needs_choice": bool(q.get("needs_choice")),
+        "candidates": q.get("candidates") or [],
     }
+    if ":" in code:  # stock:000001 / idx:000001 已消歧，市场按前缀
+        row["market"] = {"idx": "index"}.get(
+            code.split(":", 1)[0].lower(), code.split(":", 1)[0].lower())
     if spark and price:
         row["spark"] = _spark(code)
     return row
@@ -166,10 +205,13 @@ def _timeline_cards(store: ResearchStore, limit: int = 15) -> list[dict]:
         })
     for o in store.list_outcomes(limit=limit):
         hit = o.get("direction_hit")
+        label = o.get("verification_label") or "待核对"
         cards.append({
             "kind": "review", "id": o["id"], "pill": "复盘",
-            "title": f"verify.py 结算 1 条预测：方向{'命中' if hit else '未命中'}" if hit is not None else "预测已结算",
-            "at": o.get("settled_at") or "", "status": "settled",
+            "title": (f"{label} 1 条预测：方向{'命中' if hit else '未命中'}"
+                      if hit is not None else f"{label} 1 条预测"),
+            "at": o.get("settled_at") or "",
+            "status": o.get("verification_status") or "pending_review",
             "action": {"label": "查看结算详情", "type": "outcome", "target": o.get("prediction_id")},
         })
     # 关联 prior 版本变化，供 UI 显示（有版本时使用最新两版）
@@ -269,23 +311,48 @@ def get_review(store: ResearchStore) -> dict:
     return {"updated_at": now_iso(), "stats": stats, "reviews": reviews}
 
 
-def get_kline(symbol: str, interval: str = "d", limit: int = 120) -> dict:
-    candidates = [symbol.upper()]
-    if symbol.isalpha():
-        candidates.append(symbol.upper() + "0")
+def get_kline(symbol: str, interval: str = "d", limit: int = 120,
+              exchange: str | None = None) -> dict:
+    # 经统一身份选唯一数据集：同号多份未消歧返回 needs_choice，不混读；
+    # 支持裸代码、vt_symbol（000001.SZSE）、stock:/idx: 前缀、--exchange
+    selected = result_feedback.select_dataset(symbol, interval,
+                                              exchange=exchange)
+    if selected["entry"] is None and not selected["needs_choice"] \
+            and str(symbol).isalpha():
+        main_continuous = result_feedback.select_dataset(
+            str(symbol).upper() + "0", interval, exchange=exchange)
+        if main_continuous["entry"] is not None:
+            selected = main_continuous
+    if selected["needs_choice"]:
+        feedback = result_feedback.feedback_for_dataset(
+            selected["symbol"], exchange, interval)
+        return {"updated_at": now_iso(), "symbol": selected["symbol"],
+                "interval": interval, "bars": [], "needs_choice": True,
+                "candidates": selected["candidates"],
+                "note": feedback.get("error") or "代码有多个含义，请选择",
+                "feedback": feedback}
+    entry = selected["entry"]
+    used = selected["symbol"]
     df = None
-    used = symbol.upper()
-    for sym in candidates:
+    if entry is not None:
         try:
-            d = datalake.query_bars(symbol=sym, interval=interval)
+            d = datalake.query_bars(
+                symbol=used, interval=interval,
+                exchange=entry.get("exchange") or None,
+                market=entry.get("market") or None)
             if d is not None and len(d):
                 df = d.tail(limit)
-                used = sym
-                break
         except Exception:
-            continue
+            df = None
     if df is None or not len(df):
-        return {"updated_at": now_iso(), "symbol": symbol.upper(), "interval": interval, "bars": [], "note": "数据湖没有该标的K线，请导入数据"}
+        return {"updated_at": now_iso(), "symbol": used, "interval": interval,
+                "exchange": selected["exchange"], "market": selected["market"],
+                "vt_symbol": f"{used}.{selected['exchange']}"
+                if selected["exchange"] else used,
+                "bars": [], "note": "数据湖没有该标的K线，请导入数据",
+                "feedback": result_feedback.failure_feedback(
+                    "数据湖没有该标的K线，请导入数据", symbol=used,
+                    exchange=selected["exchange"], interval=interval)}
     bars = []
     for _, r in df.iterrows():
         bars.append({
@@ -294,12 +361,38 @@ def get_kline(symbol: str, interval: str = "d", limit: int = 120) -> dict:
             "low": float(r["low_price"]), "close": float(r["close_price"]),
             "volume": float(r.get("volume", 0.0) or 0.0),
         })
-    return {"updated_at": now_iso(), "symbol": used, "interval": interval, "bars": bars,
-            "source": str(df["source"].iloc[-1]) if "source" in df.columns and len(df) else ""}
+    # 反馈结构（0.4.3-05）：条数/首尾/缺口/真实来源/位置/口径/查表/切片，
+    # 前端按此接线，不另算一份
+    feedback = result_feedback.feedback_for_dataset(
+        used, entry.get("exchange") or None, interval, limit=limit,
+        entry=entry)
+    return {"updated_at": now_iso(), "symbol": used, "interval": interval,
+            "exchange": entry.get("exchange", ""),
+            "market": entry.get("market", ""),
+            "vt_symbol": f"{used}.{entry.get('exchange', '')}",
+            "bars": bars,
+            "source": str(df["source"].iloc[-1]) if "source" in df.columns and len(df) else "",
+            "feedback": feedback}
 
 
 def get_data() -> dict:
-    return {"updated_at": now_iso(), "datasets": datalake.summary()}
+    datasets = []
+    for row in datalake.summary():
+        # 列表只带反馈摘要（不带 chart/table 行、不落切片），点开再取全量
+        row = {**row, "feedback": result_feedback.feedback_for_dataset(
+            row["symbol"], row["exchange"], row["interval"],
+            record=False, include_rows=False)}
+        datasets.append(row)
+    return {"updated_at": now_iso(), "datasets": datasets}
+
+
+def export_dataset(symbol: str, interval: str = "d", exchange: str | None = None,
+                   start: str | None = None, end: str | None = None,
+                   out: str | None = None) -> dict:
+    """导出带口径 CSV（0.4.3-05）；out 为空只返回文本与反馈。"""
+    result = result_feedback.export_csv(symbol, exchange, interval, start=start,
+                                        end=end, path=out)
+    return {"updated_at": now_iso(), **result}
 
 
 def get_detail(store: ResearchStore, dtype: str, ident: str) -> dict:
@@ -339,7 +432,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("news"); p.add_argument("--kind", default=None); p.add_argument("--query", default=None); p.add_argument("--limit", type=int, default=50)
     sub.add_parser("review")
     sub.add_parser("data")
-    p = sub.add_parser("kline"); p.add_argument("symbol"); p.add_argument("--interval", default="d"); p.add_argument("--limit", type=int, default=120)
+    p = sub.add_parser("kline"); p.add_argument("symbol"); p.add_argument("--interval", default="d"); p.add_argument("--limit", type=int, default=120); p.add_argument("--exchange", default=None)
+    p = sub.add_parser("export"); p.add_argument("symbol"); p.add_argument("--interval", default="d"); p.add_argument("--exchange", default=None); p.add_argument("--start", default=None); p.add_argument("--end", default=None); p.add_argument("--out", default=None)
     p = sub.add_parser("detail"); p.add_argument("--type", required=True); p.add_argument("--id", required=True)
     args = ap.parse_args(argv)
     db = Path(args.db) if args.db else paths.research_db()
@@ -361,7 +455,10 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "data":
             out = get_data()
         elif args.cmd == "kline":
-            out = get_kline(args.symbol, args.interval, args.limit)
+            out = get_kline(args.symbol, args.interval, args.limit, exchange=args.exchange)
+        elif args.cmd == "export":
+            out = export_dataset(args.symbol, args.interval, args.exchange,
+                                 args.start, args.end, args.out)
         elif args.cmd == "detail":
             out = get_detail(store, args.type, args.id)
         else:

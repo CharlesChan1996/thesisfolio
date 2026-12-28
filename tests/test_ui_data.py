@@ -28,7 +28,7 @@ def env(tmp_path, monkeypatch):
     }
     monkeypatch.setattr(ui_data.cat, "quotes", lambda codes: [fake_quotes[c] for c in codes if c in fake_quotes])
     df = __import__("pandas").DataFrame([
-        dict(datetime="2026-12-19", open_price=3100, high_price=3150, low_price=3080, close_price=3120, volume=100),
+        dict(datetime="2026-12-18", open_price=3100, high_price=3150, low_price=3080, close_price=3120, volume=100),
         dict(datetime="2026-12-22", open_price=3120, high_price=3200, low_price=3100, close_price=3188, volume=120),
     ])
     datalake.write_bars(df, symbol="RB0", exchange="SHFE", interval="d", market="futures", source="file")
@@ -53,7 +53,8 @@ def test_today_watchlist_kline_and_detail(env):
     today = ui_data.get_today(store)
     assert {r["symbol"] for r in today["market"]} >= {"RB0", "600519", "JM"}
     assert today["market"][0]["spark"] if today["market"] else True
-    assert len(today["due_theses"]) == 1 and len(today["due_predictions"]) == 1
+    # 人工补录 outcome 不关预测（0.4.3-06）：两条到期预测都仍待验证
+    assert len(today["due_theses"]) == 1 and len(today["due_predictions"]) == 2
     assert any(c["kind"] == "thesis" for c in today["recent_timeline"])
     assert any(c["kind"] == "review" for c in today["recent_timeline"])
     wl = ui_data.get_watchlist(store)

@@ -72,7 +72,9 @@ Event 状态建议：`rumor / reported / confirmed / implementing / revised / cl
 | `thesis` | id、标题、标的/主题、方向、置信度、期限、可证伪条件、反向条件、`next_review_at`、状态、父问题/子问题 |
 | `run` | id、可选 thesis、自由文本目标与 `spec_json`、数据 manifest、状态、产物、结果摘要（不强制固定字段） |
 | `prediction` | thesis_id、标的、基准时点/价格、方向/目标区间、到期日、结算口径 |
-| `outcome` | prediction/run/机会 id、结算时点、实际涨跌、命中、最大不利偏移、备注（只用结算时点后数据） |
+| `outcome` | prediction id、结算时点、实际涨跌、命中、最大不利偏移、备注、`verification_status`（verified/manual/legacy_unknown）、待核对原因、provenance（合约/口径/覆盖/基准与到期根） |
+
+验证守卫（`thesisfolio/verification_guard.py`，0.4.3-06）：合约、基准时间、完整到期区间、价格口径任一无法确认时 `verify.py` 返回 `pending_review` 待核对原因，不写 outcome、不关预测；缺行情与部分到期数据不拿陈旧价结算。通用 `record(outcome)` 与人工补录一律 `manual`（保留记录、不关预测），旧记录无出处标 `legacy_unknown`，两者在 `stats.pending_review` 单列、不进可信统计（命中率/分组只数 `verified`）；守卫全过后 verify 可补一条 verified 并保留旧行。`research.db` schema v3 自动迁移，旧 outcome 回填 `legacy_unknown`。
 | `decision` | 可选 thesis/opportunity、自由 role/stage/actor、判断、理由、时间（任意条数，不强制四类） |
 | `job` | 类型（watch/verify/review）、计划时间、状态、重试次数、去重键 |
 

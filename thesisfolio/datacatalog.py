@@ -17,6 +17,10 @@ from pathlib import Path
 import pandas as pd
 
 from . import datalake
+from .symbol_identity import ETFS as ETF_DEFAULTS
+from .symbol_identity import FUTURES_MAIN as FUTURES_FALLBACK
+from .symbol_identity import INDEXES as INDEX_DEFAULTS
+from .symbol_identity import AmbiguousSymbolError, resolve_symbol
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE_DIR = datalake.DATA_DIR / "cache"
@@ -49,39 +53,6 @@ def load_source_order(market: str, interval: str = "d") -> list[str]:
     except Exception:
         pass
     return list(default)
-
-# ---------------- 常用品种/代码静态表（离线可用） ----------------
-FUTURES_FALLBACK = [
-    # (代码, 名称, 交易所)
-    ("RB0", "螺纹钢", "SHFE"), ("HC0", "热卷", "SHFE"), ("I0", "铁矿石", "DCE"), ("JM0", "焦煤", "DCE"),
-    ("J0", "焦炭", "DCE"), ("SF0", "硅铁", "CZCE"), ("SM0", "锰硅", "CZCE"), ("CU0", "沪铜", "SHFE"),
-    ("AL0", "沪铝", "SHFE"), ("AO0", "氧化铝", "SHFE"), ("ZN0", "沪锌", "SHFE"), ("NI0", "沪镍", "SHFE"),
-    ("SN0", "沪锡", "SHFE"), ("AU0", "黄金", "SHFE"), ("AG0", "白银", "SHFE"), ("SC0", "原油", "INE"),
-    ("FU0", "燃料油", "SHFE"), ("BU0", "沥青", "SHFE"), ("RU0", "橡胶", "SHFE"), ("NR0", "20号胶", "INE"),
-    ("SP0", "纸浆", "SHFE"), ("TA0", "PTA", "CZCE"), ("MA0", "甲醇", "CZCE"), ("PP0", "聚丙烯", "DCE"),
-    ("EB0", "苯乙烯", "DCE"), ("EG0", "乙二醇", "DCE"), ("V0", "PVC", "DCE"), ("L0", "塑料", "DCE"),
-    ("PG0", "液化气", "DCE"), ("CF0", "棉花", "CZCE"), ("SR0", "白糖", "CZCE"), ("OI0", "菜油", "CZCE"),
-    ("RM0", "菜粕", "CZCE"), ("A0", "豆一", "DCE"), ("M0", "豆粕", "DCE"), ("Y0", "豆油", "DCE"),
-    ("P0", "棕榈油", "DCE"), ("C0", "玉米", "DCE"), ("CS0", "淀粉", "DCE"), ("JD0", "鸡蛋", "DCE"),
-    ("LH0", "生猪", "DCE"), ("AP0", "苹果", "CZCE"), ("FG0", "玻璃", "CZCE"), ("SA0", "纯碱", "CZCE"),
-    ("UR0", "尿素", "CZCE"), ("PF0", "短纤", "CZCE"), ("PX0", "对二甲苯", "CZCE"), ("SH0", "烧碱", "CZCE"),
-    ("LC0", "碳酸锂", "GFEX"), ("SI0", "工业硅", "GFEX"), ("PS0", "多晶硅", "GFEX"),
-    ("IF0", "沪深300股指", "CFFEX"), ("IH0", "上证50股指", "CFFEX"), ("IC0", "中证500股指", "CFFEX"),
-    ("IM0", "中证1000股指", "CFFEX"), ("T0", "10年期国债", "CFFEX"), ("TF0", "5年期国债", "CFFEX"),
-    ("TS0", "2年期国债", "CFFEX"), ("TL0", "30年期国债", "CFFEX"),
-]
-
-INDEX_DEFAULTS = [
-    ("000001", "上证指数", "SSE"), ("399001", "深证成指", "SZSE"), ("000300", "沪深300", "SSE"),
-    ("000905", "中证500", "SSE"), ("000852", "中证1000", "SSE"), ("000016", "上证50", "SSE"),
-    ("399006", "创业板指", "SZSE"), ("000688", "科创50", "SSE"),
-]
-ETF_DEFAULTS = [
-    ("510300", "沪深300ETF", "SSE"), ("510050", "上证50ETF", "SSE"), ("510500", "中证500ETF", "SSE"),
-    ("159915", "创业板ETF", "SZSE"), ("512100", "中证1000ETF", "SSE"), ("588000", "科创50ETF", "SSE"),
-    ("518880", "黄金ETF", "SSE"), ("513100", "纳指ETF", "SSE"),
-]
-
 
 def _exchange_of_futures(symbol: str) -> str:
     code = "".join(c for c in symbol.upper() if c.isalpha())
@@ -177,9 +148,10 @@ def _empty() -> pd.DataFrame:
 def fetch_futures_daily(symbol: str, start: str | None = None, end: str | None = None) -> pd.DataFrame:
     """期货日线：主力连续用 futures_main_sina；具体合约（如 RB2510）用 futures_zh_daily_sina。"""
     import akshare as ak
-    sym = symbol.upper()
+    ident = resolve_symbol(symbol, market="futures")
+    sym = ident.symbol
     s, e = _ymd(start, _default_start()), _ymd(end, _default_end())
-    if sym.endswith("0"):
+    if ident.is_continuous:
         df = ak.futures_main_sina(symbol=sym, start_date=s, end_date=e)
         if df is None or not len(df):
             return _empty()
@@ -198,7 +170,7 @@ def fetch_futures_daily(symbol: str, start: str | None = None, end: str | None =
             "volume": df["volume"], "open_interest": df["hold"], "turnover": 0.0,
         })
     out = out[(out["datetime"] >= pd.Timestamp(s)) & (out["datetime"] <= pd.Timestamp(e))]
-    out["exchange"] = futures_exchange(sym)
+    out["exchange"] = ident.exchange
     out["symbol"] = sym
     out["interval"] = "d"
     out["market"] = "futures"
@@ -419,7 +391,7 @@ def _load_spot_stock(pool: dict) -> None:
         for _, r in df.iterrows():
             code = str(r["代码"])
             pool[code] = dict(code=code, name=str(r.get("名称", "")), price=_f(r.get("最新价")),
-                              change_pct=_f(r.get("涨跌幅")), change=_f(r.get("涨跌额")), source="em")
+                              change_pct=_f(r.get("涨跌幅")), change=_f(r.get("涨跌额")), source="em", price_kind="latest", channel="akshare-em")
         return
     except Exception:
         pass
@@ -429,7 +401,7 @@ def _load_spot_stock(pool: dict) -> None:
             c = str(r["代码"])
             code = "".join(ch for ch in c if ch.isdigit())
             pool[code] = dict(code=code, name=str(r.get("名称", "")), price=_f(r.get("最新价")),
-                              change_pct=_f(r.get("涨跌幅")), change=_f(r.get("涨跌额")), source="sina")
+                              change_pct=_f(r.get("涨跌幅")), change=_f(r.get("涨跌额")), source="sina", price_kind="latest", channel="akshare-sina")
     except Exception:
         pass
 
@@ -449,34 +421,16 @@ def _load_spot_index(pool: dict) -> None:
             raw = str(r["代码"])
             code = "".join(ch for ch in raw if ch.isdigit())
             pool[f"idx:{code}"] = dict(code=code, name=str(r.get("名称", "")), price=_f(r.get("最新价")),
-                                       change_pct=_f(r.get("涨跌幅")), change=_f(r.get("涨跌额")), source="sina")
+                                       change_pct=_f(r.get("涨跌幅")), change=_f(r.get("涨跌额")), source="sina", price_kind="latest", channel="akshare-sina")
     except Exception:
         pass
 
 
-# 000001 同时是上证指数和平安银行：裸代码按股票处理，指数需写 idx:000001
-_STOCK_INDEX_COLLISIONS = {"000001"}
-
-
-def _is_index_code(code: str) -> bool:
-    return any(c == code for c, _, _ in INDEX_DEFAULTS) and code not in _STOCK_INDEX_COLLISIONS
-
-
 def _parse_quote_code(raw: str) -> tuple[str, str, str]:
-    """返回 (market, code, display)。显式前缀优先：idx:000001 / stock:000001。"""
-    s = str(raw).strip()
-    low = s.lower()
-    if low.startswith("idx:"):
-        num = s.split(":", 1)[1]
-        return "index", num, s
-    if low.startswith("stock:"):
-        num = s.split(":", 1)[1]
-        return "stock", num, s
-    if s.isdigit() and len(s) == 6:
-        if _is_index_code(s):
-            return "index", s, s
-        return "stock", s, s
-    return "futures", s.upper(), s.upper()
+    """返回 (market, code, display)，走统一标的身份；000001 等歧义抛 AmbiguousSymbolError。"""
+    ident = resolve_symbol(raw)
+    display = str(raw).strip() if ":" in str(raw) else ident.symbol
+    return ident.market, ident.symbol, display
 
 
 def quotes(codes: list[str]) -> list[dict]:
@@ -494,7 +448,12 @@ def quotes(codes: list[str]) -> list[dict]:
             pool = {}
     else:
         pool = {}
-        parsed = [_parse_quote_code(c) for c in codes]
+        parsed = []
+        for c in codes:
+            try:
+                parsed.append(_parse_quote_code(c))
+            except AmbiguousSymbolError:
+                parsed.append(("ambiguous", str(c).strip(), str(c).strip()))
         need_stock = [code for market, code, _ in parsed if market == "stock"]
         need_index = [code for market, code, _ in parsed if market == "index"]
         if need_stock:
@@ -512,7 +471,13 @@ def quotes(codes: list[str]) -> list[dict]:
     for raw in codes:
         if not str(raw).strip():
             continue
-        market, code, display = _parse_quote_code(raw)
+        try:
+            market, code, display = _parse_quote_code(raw)
+        except AmbiguousSymbolError as exc:
+            out.append(dict(code=str(raw).strip(), name="", price=0.0, change=0.0, change_pct=0.0,
+                            source="ambiguous", needs_choice=True,
+                            candidates=[c.to_dict() for c in exc.candidates]))
+            continue
         if market == "index":
             row = pool.get(f"idx:{code}")
             out.append(dict(row, code=display) if row else _lake_quote(code, "index", display))
@@ -534,7 +499,9 @@ def _lake_quote(symbol: str, market: str, display: str) -> dict:
             chg = float(last["close_price"]) - float(prev["close_price"])
             pct = chg / float(prev["close_price"]) * 100 if float(prev["close_price"]) else 0.0
             return dict(code=display, name=symbol, price=float(last["close_price"]), change=round(chg, 4),
-                        change_pct=round(pct, 2), source="lake", time=str(last["datetime"])[:10])
+                        change_pct=round(pct, 2), source="lake", time=str(last["datetime"])[:10],
+                        price_kind="close", channel="lake",
+                        adjust=str(last.get("adj") or ""))
     except Exception:
         pass
     return dict(code=display, name=symbol, price=0.0, change=0.0, change_pct=0.0, source="none")

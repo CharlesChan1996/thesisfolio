@@ -63,7 +63,7 @@ class TuiWorkbench {
     else if (p.tab === "research") lines.push(`观点 ${(d.theses || []).length} · 实验 ${(d.experiments || []).length} · 事件 ${(d.events || []).length}`);
     else if (p.tab === "notes") lines.push(`笔记/决策/机会 ${(d.items || []).length} 条`);
     else if (p.tab === "news") lines.push(`新闻 ${(d.news || []).length} · 事件 ${(d.events || []).length}`);
-    else if (p.tab === "review") lines.push(`已结算 ${d.stats?.settled ?? 0} · 命中率 ${d.stats?.hit_rate != null ? (d.stats.hit_rate * 100).toFixed(1) + "%" : "-"}`);
+    else if (p.tab === "review") lines.push(`已验证结算 ${d.stats?.settled ?? 0} · 待核对 ${d.stats?.pending_review_count ?? 0} · 命中率 ${d.stats?.hit_rate != null ? (d.stats.hit_rate * 100).toFixed(1) + "%" : "-"}`);
     else if (p.tab === "data") lines.push(`数据集 ${(d.datasets || []).length} 个`);
     return lines.filter((x) => x !== "");
   }

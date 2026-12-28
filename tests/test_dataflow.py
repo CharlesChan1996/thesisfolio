@@ -61,7 +61,10 @@ def test_assess_requirement_date_granularity_for_intraday(lake, tmp_path):
     req = dataflow.config_requirements(cfg, [])[0]
     entries = [dict(symbol="RB0", exchange="SHFE", interval="1m", market="futures", adj="",
                     count=2, start="2026-12-17 21:13:00", end="2026-12-22 15:00:00")]
-    assert dataflow.assess_requirement(req, entries)["status"] == "ok"
+    # 0.4.3-03：只见起止两端不能判全，标覆盖待核对
+    res = dataflow.assess_requirement(req, entries)
+    assert res["status"] == "unknown"
+    assert res["coverage"]["label"] == "覆盖待核对"
 
 
 def test_assess_requirement_missing_and_partial(lake, tmp_path):
@@ -99,6 +102,9 @@ def test_ensure_config_downloads_once_then_skips(lake, tmp_path, monkeypatch):
     def fake_fetch(market, symbol, interval, start, end, adjust):
         calls.append((market, symbol, interval, start, end, adjust))
         return pd.DataFrame([
+            # 含请求首日 12-17 的日盘根；只有 21:13 夜盘根时交易日已是 12-18，
+            # 首日实际未覆盖（0.4.3-03 复查按交易日比对）
+            dict(datetime="2026-12-17 09:00:00", open_price=3490, high_price=3500, low_price=3480, close_price=3495, volume=9),
             dict(datetime="2026-12-17 21:13:00", open_price=3500, high_price=3510, low_price=3490, close_price=3505, volume=10),
             dict(datetime="2026-12-17 21:14:00", open_price=3505, high_price=3515, low_price=3500, close_price=3512, volume=11),
         ]).assign(adj="")

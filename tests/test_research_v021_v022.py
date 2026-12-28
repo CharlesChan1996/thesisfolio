@@ -25,12 +25,15 @@ def lake(tmp_path, monkeypatch):
     bars = tmp_path / "bars"
     monkeypatch.setattr(datalake, "BARS_DIR", bars)
     monkeypatch.setattr(datalake, "OVERVIEW_FILE", bars / "_overview.json")
+    # 0.4.3-06 守卫：合约须可确认（JM0/DCE）、到期区间工作日齐全才结算
+    days = ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04",
+            "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"]
+    closes = [100, 102, 103, 104, 105, 106, 107, 108, 110]
     df = pd.DataFrame([
-        dict(datetime="2026-11-30", open_price=50, high_price=55, low_price=45, close_price=50, volume=100),
-        dict(datetime="2026-12-05", open_price=95, high_price=95, low_price=85, close_price=90, volume=100),
-        dict(datetime="2026-12-10", open_price=108, high_price=112, low_price=100, close_price=110, volume=100),
-    ])
-    datalake.write_bars(df, symbol="TEST", exchange="SHFE", interval="d", market="futures", source="file")
+        dict(datetime=d, open_price=c, high_price=c + 2,
+             low_price=85 if d == "2026-12-04" else c - 2, close_price=c, volume=100)
+        for d, c in zip(days, closes)])
+    datalake.write_bars(df, symbol="JM0", exchange="DCE", interval="d", market="futures", source="file")
     return bars
 
 
@@ -84,46 +87,46 @@ def test_decision_and_opportunity_are_free_form(store):
 
 
 def test_verify_prediction_no_lookahead_and_stats(store, lake, tmp_path):
-    t = store.create_thesis("TEST 底部反转", falsify_if="跌破 80", symbol="TEST", topic="测试")
-    p1 = store.add_prediction(t["id"], symbol="TEST", direction="long", expiry="2026-12-10",
+    t = store.create_thesis("JM0 底部反转", falsify_if="跌破 80", symbol="JM0", topic="测试")
+    p1 = store.add_prediction(t["id"], symbol="JM0", direction="long", expiry="2026-12-10",
                               baseline_at="2026-12-01", baseline_price=100,
                               target_low=105, target_high=115, interval="d")
-    p2 = store.add_prediction(symbol="TEST", direction="short", expiry="2026-12-20",
+    p2 = store.add_prediction(symbol="JM0", direction="short", expiry="2026-12-20",
                               baseline_at="2026-12-01", baseline_price=100, interval="d")  # 独立预测，无 thesis
     # 未到期：不应结算
     res_early = verify_cli.verify_predictions(store, now="2026-12-09")
     assert all(r["status"] == "pending" for r in res_early)
     assert store.get_outcome(p1["id"]) is None
     # 到期结算 p1（p2 未到期）
-    res = verify_cli.verify_predictions(store, now="2026-12-10")
+    res = verify_cli.verify_predictions(store, now="2026-12-10T15:00:00")  # 到期日收盘后
     by_id = {r["prediction_id"]: r for r in res}
     assert by_id[p1["id"]]["status"] == "settled"
     assert by_id[p2["id"]]["status"] == "pending"
     out = store.get_outcome(p1["id"])
     assert out["direction_hit"] == 1
     assert out["price"] == 110.0
-    # 只用预测时点之后的数据：基准后第一根 12-05 低价 85，最大不利 -15%；基准前 11-30 数据不应干扰
+    # 只用预测时点之后的数据：区间最低 12-04 低价 85，最大不利 -15%
     assert out["max_adverse"] == pytest.approx(-15.0)
     assert out["change_pct"] == pytest.approx(10.0)
     assert "target_hit=True" in out["note"]
-    # 无 baseline_price 时用 baseline_at 之前最后一根（11-30 close=50），结果仍只用之后数据
-    p3 = store.add_prediction(t["id"], symbol="TEST", direction="long", expiry="2026-12-10",
+    # 无 baseline_price 时用基准时点前最后一根已可用收盘（11-30 close=100）
+    p3 = store.add_prediction(t["id"], symbol="JM0", direction="long", expiry="2026-12-10",
                               baseline_at="2026-12-01", interval="d")
-    res3 = verify_cli.verify_predictions(store, now="2026-12-10", symbol="TEST")
+    res3 = verify_cli.verify_predictions(store, now="2026-12-10T15:00:00", symbol="JM0")
     out3 = store.get_outcome(p3["id"])
     assert out3 and out3["price"] == 110.0 and out3["direction_hit"] == 1
     # thesis_show 与 context 带 outcome / decision
     store.add_decision(thesis_id=t["id"], role="review", choice="note", reason="复盘")
     full = store.get_thesis(t["id"])
     assert full["predictions"][0]["outcome"]["price"] == 110.0
-    ctx = store.build_context("TEST 底部反转还能做多吗")
+    ctx = store.build_context("JM0 底部反转还能做多吗")
     assert any(x["id"] == t["id"] for x in ctx["theses"])
     assert ctx["decisions"]
     # 原始统计
     stats = store.stats()
     assert stats["settled"] >= 2
     assert stats["hit_rate"] == 1.0
-    assert stats["by_symbol"]["TEST"]["n"] >= 2
+    assert stats["by_symbol"]["JM0"]["n"] >= 2
     assert stats["recent_outcomes"]
 
 
@@ -143,7 +146,7 @@ def test_cli_light_commands(tmp_path, capsys):
     assert "RUN-0001" in out or "ok" in out
 
 
-def test_schema_v1_migrates_to_v2(tmp_path):
+def test_schema_v1_migrates_to_v3(tmp_path):
     import sqlite3
     db = tmp_path / "old.db"
     con = sqlite3.connect(db)
@@ -161,7 +164,7 @@ def test_schema_v1_migrates_to_v2(tmp_path):
     con.commit(); con.close()
     s = ResearchStore(db, tmp_path / "research")
     try:
-        assert s.schema_version() == 2
+        assert s.schema_version() == 3
         cols = {r[1] for r in s.conn.execute("PRAGMA table_info(run)")}
         assert {"goal", "command", "config_path", "data_manifest", "data_fingerprint"} <= cols
         cols_d = {r[1] for r in s.conn.execute("PRAGMA table_info(decision)")}

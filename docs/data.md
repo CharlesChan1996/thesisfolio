@@ -6,12 +6,13 @@
 
 ```
 data/bars/
-├── _overview.json                  # 索引：[{symbol, exchange, interval, market, source, count, start, end, files}]
+├── _overview.json                  # 索引：[{symbol, exchange, interval, market, source, count, start, end, files, caliber, coverage, version, digest, fetched_at, rejected}]
+├── _slices/<slice_id>.json         # 实际使用切片快照（版本/摘要/取得时间/行值，可复查旧值）
 ├── d/<symbol>_<exchange>.parquet    # 日线（interval = "d"）
 └── <interval>/<symbol>_<exchange>.parquet   # 如 1m/5m/15m/30m/60m
 ```
 
-统一 schema（14 列）：
+统一 schema（18 列）：
 
 | 列 | 类型 | 说明 |
 |---|---|---|
@@ -24,8 +25,16 @@ data/bars/
 | `market` | str | `futures/stock/index/etf/custom` |
 | `source` | str | `akshare` / `file` |
 | `adj` | str | `qfq/hfq/''`（股票/ETF 复权口径） |
+| `trading_day` | str（日期） | 交易日，与时间戳分别记录；期货夜盘（21:00 起）归下一交易日 |
+| `source_timezone` | str | 来源时区，保留不丢；展示默认 `Asia/Shanghai` |
+| `available_at` | timestamp | 可用时间：分钟线为该根结束，日期型日线为当日收盘（默认 15:00） |
+| `is_complete` | bool | 写入时该根是否已完成；盘中未完成 K 线不能当作已知收盘 |
 
-`timezone`：`.vntrader/vt_setting.json` 中 `database.timezone = "Asia/Shanghai"`；Parquet 存 naive 时间（北京时间），`vnpy_duckdb` 读取时统一附加 `Asia/Shanghai`。
+`timezone`：`.vntrader/vt_setting.json` 中 `database.timezone = "Asia/Shanghai"`；Parquet 存 naive 时间（北京时间），`vnpy_duckdb` 读取时统一附加 `Asia/Shanghai`。旧 Parquet 无新增四列时合并写入自动补缺失，不覆盖已有标注。
+
+## 覆盖检查（0.4.3-03）
+
+`thesisfolio/coverage_calendar.py` 按对应市场日历逐交易日/时段核对：上市前、到期后不算缺口，节假日与停牌不算缺行，夜盘按交易日归属（周五夜盘归下一交易日），区间中间缺行、非交易日/时段外/重复 K 线与盘中未完成 K 线如实报出；结论只对请求区间负责，区间外的根不拖垮核对，`actual_count` 与 `expected_count` 同口径。只见起止两端不能判全；没有可信节假日/时段日历时标“覆盖待核对”（`unknown`），不虚构日历。分钟源历史不足时显示实际区间。`is_complete` 随时间重算，不保留写入时的过期值。索引有记录但本地文件损坏/缺失判覆盖不全，不吞成待核对。`_overview.json` 每条记录带 `coverage` 摘要（状态、实际区间、来源/展示时区、日历是否已知）；`ensure` 对待核对跳过重下载但标注状态，回测预检对待核对只警告、缺失或不全才阻断。跨市场对齐用 `align_trading_days`，按各自交易日历逐日标 present/missing/not_trading_day/unknown。
 
 ## 支持的市场与限制（AKShare 免费源）
 
@@ -44,7 +53,7 @@ data/bars/
 >
 > 复权日线更新采用“从起始日全量重取并替换”；若数据源回退为不复权，更新会被拒绝，不会覆盖已有复权数据。复权分钟线不支持增量更新，请用 `import --replace` 重新导入。
 >
-> OHLC 价格必须为正且 high/low 覆盖 open/close，非法行会在写入前被丢弃；全部非法则报错。
+> OHLC 价格必须为正且 high/low 覆盖 open/close；非法行写入前拒收并按原因报条数（见 0.4.3-05），全部非法则报错且不触碰旧文件。
 
 ## 统一数据工作流（ensure）
 
@@ -60,6 +69,37 @@ python scripts/run_backtest.py configs/examples/sma_1m.toml --ensure-data       
 - `run_backtest.py` 启动前会自动检查数据覆盖，缺数据直接退出并给出补齐命令，不再静默跳过。
 - 回测结果的 `run_meta.json` 会记录 `data_manifest`（symbol/exchange/interval/source/adj/count/start/end）与 `data_fingerprint`，便于追溯当时用的是哪批数据。
 - 可选在配置 `[data]` 中加 `market = "index"` 或 `adjust = "qfq"` 覆盖自动推断。
+
+## 统一取数（0.4.3-04，单个与批量同一路径）
+
+`thesisfolio/unified_fetch.py` + `data_import.py fetch`：中文名、代码、粘贴多行、已有自选、标的清单文件走同一条路径，明确对象用确定性解析、无模型也能取。默认近一年日线；已有选择优先（自选条目的 market/interval/start/end/adjust、本地数据集已有复权口径），只有冲突项（如裸 000001）需要补选，其余照常进行。先查本地覆盖，已覆盖不取数，缺口按需补；`--update` 只更新本次已选项，不默认全库下载。批量部分成功即可查看，失败项单独重试。
+
+```bash
+python scripts/data_import.py fetch 豆粕 600519              # 中文名/代码，默认近一年日线
+python scripts/data_import.py fetch 豆粕近一年日线            # 说法里的区间/周期也会识别
+python scripts/data_import.py fetch --stdin                 # 粘贴多行
+python scripts/data_import.py fetch --watchlist --update    # 只更新已有自选
+python scripts/data_import.py fetch --file list.txt         # 标的清单（txt 每行一项；csv/xlsx 取 code/代码/名称列）
+python scripts/data_import.py fetch 000001 --choice 000001=stock   # 冲突项补选
+python scripts/data_import.py fetch --file my.csv --symbol MY --exchange CUSTOM  # OHLC 文件走旧导入
+```
+
+中文名只认注册表内名称（期货主连/常用指数/ETF，如豆粕、螺纹钢、上证指数；可带「主连」后缀）；注册表外股票中文名不猜，请用六位代码。旧 `import` / `update` / `ensure` / `file` 子命令保留不变。
+
+## 真实结果反馈和导出（0.4.3-05）
+
+获取后（`unified_fetch` 每项、`ui_data.py kline/data`、`workbench_data.py kline` 共用同一结构，`thesisfolio/result_feedback.py`）显示成功条数、有效首尾、缺口（状态/缺失日期/理由）、真实来源、数据位置与完整口径；`chart` 可直接看图，`table` 可直接查表。失败项带 `last_success`：上次成功条数、首尾、来源、版本、摘要和原取得日期原样保留，不刷新成失败时刻。
+
+```bash
+python scripts/data_import.py export M0 --exchange DCE --out m0.csv
+python scripts/ui_data.py export M0 --exchange DCE --out m0.csv
+```
+
+CSV 文件头是 `#` 口径行（价格种类、发布方、渠道、真实来源、币种、单位、复权、主连拼接规则、条数、有效/请求区间、缺口、数据位置、版本、摘要、切片 id、取得/导出时间），其下是表格行，数值与看图/查表/本地 Parquet 一致。
+
+写入前校验（唯一写入路径 `datalake.write_bars`）：时间非法、重复时间（保留最后一根）、单位/币种与口径不符、OHLC 非法、非交易日、时段外逐根拒收，`entry.rejected` 按原因报条数与示例；全部拒收抛 `BarsRejectedError` 且不触碰旧文件。非交易日有日历按日历判（节假日/停牌），无日历只拒已知国内交易所的周末日线，时段外只在日历给了时段时判——不虚构节假日/时段表，自定义市场周末不拒。单位/币种批次内混杂且无声明口径时整批隔离。写入先写临时文件再原子替换，Parquet 或索引任一步失败都回滚旧文件。
+
+每次写入递增数据集 `version`，记录内容 `digest`（规范化行 sha256）与 `fetched_at` 取得时间。实际使用的切片（请求区间或 limit 尾部）落盘到 `data/bars/_slices/<slice_id>.json`，含版本、摘要、取得时间与行值快照；数据集后来被覆盖，仍可用 `result_feedback.get_slice(slice_id 或 digest)` 复查被引用的旧值。
 
 ## 导入本地 CSV / Excel
 
@@ -81,6 +121,11 @@ duckdb.sql("SELECT * FROM read_parquet('data/bars/d/RB0_SHFE.parquet') LIMIT 5")
 
 ## vn.py / 回测
 
-`.vntrader/vt_setting.json`：`{"database.name":"duckdb","database.database":"data/bars","database.timezone":"Asia/Shanghai"}`。
+`.vntrader/vt_setting.json`：`{"database.name":"duckdb","database.database":"data/bars","database.timezone":"Asia/Shanghai"}`。`ensure_vt_setting()` 会把 `database.database` 同步到当前数据根目录下的 `bars/`（`THESISFOLIO_DATA_DIR` 覆盖时回测与 ensure/取数读同一处）；只同步模板默认值或此前同步过的值，用户显式改过的路径不覆盖。
 `vn.py` 的 `get_database()` 会导入 `vnpy_duckdb` 并实例化 `Database`；`thesisfolio/backtest.py` 的 `source="db"` 直接读取数据湖（默认 888/999 合约需你自行提供数据）。
 `source="continuous"` 读取 `data/continuous/<product>_1m.parquet`（自建主连，字段 `datetime, trading_date, contract, open, high, low, close, volume, turnover, open_interest, limit_up, limit_down, adj`）——这是原 46 个配置使用的格式。
+
+
+## 标的身份（0.4.3-01）
+
+统一入口 `thesisfolio/symbol_identity.py:resolve_symbol`：市场、交易所、品种、主连/具体合约共同确定对象，研究、行情、数据、验证器、导出共用同一结果。期货主连须命中品种注册表（如 M0/SC0/MA0），具体合约保留（如 RB2510/EC2410），未知品种不按后缀猜测；六位代码须命中指数/ETF 注册表或 A 股代码段；000001（上证指数/平安银行）等同号多市场裸代码抛 `AmbiguousSymbolError` 并给出候选，需用 `idx:000001` / `stock:000001`、vt_symbol（`000001.SZSE` / `000001.SSE`）或 market/exchange 参数消歧。界面（`ui_data.py kline`、`workbench_data.py kline`）、工具（`quant_api.py bars`）与导出共用 `result_feedback.select_dataset` 选唯一数据集：本地同号多份且输入未消歧时返回 `needs_choice` 与候选，不混读、不静默取第一份；本地只有一份时选它并标注其交易所/市场。旧自选条目用 `migrate_watchlist_entry` 迁移，无歧义才补 identity，歧义标 needs_choice。

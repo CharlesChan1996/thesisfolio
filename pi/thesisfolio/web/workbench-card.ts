@@ -292,14 +292,14 @@ export default function workbenchCard(card: Card) {
     const groups = (obj: any) => obj && Object.keys(obj).length
       ? `<table class="table"><thead><tr><th>分组</th><th>样本</th><th>命中</th><th>命中率</th></tr></thead><tbody>` +
         Object.entries(obj).map(([k, v]: any) => `<tr><td>${esc(k)}</td><td class="num">${esc(v.n)}</td><td class="num">${esc(v.hits)}</td><td class="num">${v.hit_rate != null ? (Number(v.hit_rate) * 100).toFixed(1) + "%" : "-"}</td></tr>`).join("") +
-        `</tbody></table>` : `<div class="empty">暂无已结算样本</div>`;
+        `</tbody></table>` : `<div class="empty">暂无已验证样本</div>`;
     let outcomes = (s.recent_outcomes || []).slice(0, 12).map((o: any) => `<div class="card"><div class="top"><span class="pill ${o.direction_hit ? "review" : "warn"}">${o.direction_hit ? "方向命中" : "未命中"}</span>
-      <span class="muted">${esc(o.symbol || "")} ${esc(o.direction || "")}</span><span class="muted">${esc(timeShort(o.settled_at))}</span></div>
+      <span class="muted">${esc(o.symbol || "")} ${esc(o.direction || "")} · ${esc(o.verification_label || "待核对")}</span><span class="muted">${esc(timeShort(o.settled_at))}</span></div>
       <div class="body">结算价 ${esc(o.price)} · 涨跌 ${esc(o.change_pct)}% ${o.max_adverse != null ? `· 最大不利 ${esc(o.max_adverse)}%` : ""}</div>
       <span class="link" data-detail-type="outcome" data-detail-id="${esc(o.prediction_id)}">查看结算详情 →</span></div>`).join("");
     return `${header(p, "复盘")}
       <div class="stats">
-        <div class="stat"><div class="v">${esc(s.settled ?? 0)}</div><div class="k">已结算预测</div></div>
+        <div class="stat"><div class="v">${esc(s.settled ?? 0)}</div><div class="k">已验证预测</div></div>
         <div class="stat"><div class="v">${esc(s.open ?? 0)}</div><div class="k">未平仓</div></div>
         <div class="stat"><div class="v">${esc(hit)}</div><div class="k">命中率</div></div>
       </div>
