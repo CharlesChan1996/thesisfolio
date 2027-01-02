@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Noodle provider wrapper: speaks the codex exec JSONL protocol,
+but actually runs pi + DeepSeek (see AGENTS.md convention).
+
+Noodle invokes: codex exec --dangerously-bypass-approvals-and-sandbox
+  --skip-git-repo-check --json --model <model>
+with the prompt as plain text on stdin. We ignore the codex-specific
+flags, forward the prompt to pi via a temp file (@file avoids argv
+length limits), and wrap pi's output as codex JSONL events:
+thread.started, item.completed (agent_message), turn.completed.
+No secrets here: pi gets its key through the local vault proxy.
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import uuid
+
+RUN_PI = os.path.expanduser("~/workspace/tools/pi/run-pi.sh")
+
+
+def emit(obj):
+    sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+def main():
+    model = "deepseek-flash"
+    args = sys.argv[1:]
+    for i, a in enumerate(args):
+        if a == "--model" and i + 1 < len(args):
+            model = args[i + 1]
+        elif a.startswith("--model="):
+            model = a.split("=", 1)[1]
+
+    prompt = sys.stdin.read()
+
+    if not os.path.isfile(RUN_PI):
+        print(f"noodle-provider: run-pi.sh not found at {RUN_PI}", file=sys.stderr)
+        emit({"type": "turn.failed",
+              "error": {"message": f"run-pi.sh not found at {RUN_PI}"}})
+        return 1
+
+    emit({"type": "thread.started", "thread_id": str(uuid.uuid4())})
+
+    with tempfile.NamedTemporaryFile(
+            "w", suffix=".md", prefix="noodle-prompt-", delete=False,
+            encoding="utf-8") as f:
+        f.write(prompt)
+        prompt_path = f.name
+    try:
+        cmd = [RUN_PI, "-p", "@" + prompt_path]
+        if model != "deepseek-flash":
+            # run-pi.sh already pins deepseek-flash; a later --model wins in pi.
+            cmd += ["--model", model]
+        proc = subprocess.run(cmd, stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True)
+    finally:
+        os.unlink(prompt_path)
+
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "").strip()
+        print(f"noodle-provider: pi exited {proc.returncode}: {err}",
+              file=sys.stderr)
+        emit({"type": "turn.failed",
+              "error": {"message": err or f"pi exited {proc.returncode}"}})
+        return proc.returncode or 1
+
+    emit({"type": "item.completed",
+          "item": {"id": "item_0", "type": "agent_message",
+                   "text": proc.stdout}})
+    emit({"type": "turn.completed",
+          "usage": {"input_tokens": 0, "output_tokens": 0}})
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

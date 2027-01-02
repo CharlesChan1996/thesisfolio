@@ -38,3 +38,6 @@ pi-agent/
 Thumbs.db
 .idea/
 .vscode/
+
+# Noodle runtime state
+.noodle/
