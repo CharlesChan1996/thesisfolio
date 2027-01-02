@@ -200,9 +200,12 @@
 
 **实施范围**　承接 v0.4.3 的下载和校验。以 [现有行情顺序](../config/data_sources.toml)、[公开源表](../research_desk/channels.tsv) 和用户自己的来源为输入。
 
-- [ ] **0.4.4-01 明确目录与实际数据的关系**
+- [x] **0.4.4-01 明确目录与实际数据的关系**（2026-12-28 已完成，等待本版统一验收）
   - 保留行情降级顺序配置。公开表中 41 个 RSS、24 个网页和 6 个 AKShare 入口共 71 项先作为候选。个人定义建议按数据集保存到数据根目录下的 `sources/<id>.toml`。
   - 每个数据集有稳定 ID、名称、用途、读取方式和定位参数。按类型补单位、频率、市场、时区、授权、别名和样例。定义只存一份，运行结果另记。先验证一个只需 ID、名称、描述、读取方式、地址的订阅实例。
+  - 实现说明：新增 `thesisfolio/dataset_catalog.py`：`DatasetDefinition` 稳定 ID（小写字母开头、仅 `a-z0-9._-`）+ 名称/描述/读取方式/`[locator]` 必填，类型可选补 `unit/frequency/market/timezone/license/aliases/sample`；定义按 `<THESISFOLIO_DATA_DIR>/sources/<id>.toml` 原子读写成一份，未知字段（如 `last_fetch` 等运行结果）拒收，运行结果仍归 `bars/_overview.json` 与 `research.db`。`import_channel_candidates()` 将 `research_desk/channels.tsv` 71 项（41 RSS/24 网页/6 AKShare）导入为 `status="candidate"` 候选（ID 由 kind+endpoint 哈希生成、与行序无关，不写盘、不标已验证）；`get_definition(id)` 可按稳定 ID 读定义或候选。`config/data_sources.toml` 未改，降级顺序仍由 `datacatalog.load_source_order` 读取。新增最小订阅示例 `configs/examples/sources/example-subscription.toml`。
+  - 证据：`tests/test_dataset_catalog.py` 11 项先红后绿（首跑因缺少 `dataset_catalog` 模块失败，实现后 11 passed）；覆盖最小订阅仅五项信息读写、手写 TOML、market 类型元数据与样例往返、路径跟随 `THESISFOLIO_DATA_DIR`、ID 路径安全与同 ID 覆盖、运行结果字段拒收、71 项候选计数与未验证状态、候选不落盘、ID 跨行序稳定、按 ID 读定义/候选、降级顺序配置不变。
+  - 全量验证：`python -m pytest tests -q` 170 passed、2 skipped（原 159 + 新 11）；`python -m compileall -q thesisfolio scripts strategies vnpy_duckdb` 通过；文档更新 `docs/data.md` 与 `AGENTS.md` 路由表。
 - [ ] **0.4.4-02 落地六列目录和三种筛选**
   - 沿用原型的数据名称、来源、覆盖范围、更新频率、最近更新、状态。支持按名称、别名、代码和来源搜索，保留全部、已获取、我的来源。
   - 分清上游可提供范围与本地已有范围、最新观测与最后成功获取时间。已获取且更新失败可以同时成立，旧数据仍可打开。

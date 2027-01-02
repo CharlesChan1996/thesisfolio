@@ -1,0 +1,11 @@
+# 极简订阅数据集定义示例（0.4.4-01）
+# 复制到数据根目录下的 sources/<id>.toml 即可按稳定 ID 读取：
+#   data/sources/example-subscription.toml
+# 定义只描述“是什么、怎么读、地址在哪”；最近获取、覆盖范围等运行结果另记，不写回这里。
+id = "example-subscription"
+name = "示例 RSS 订阅"
+description = "验证只需 ID、名称、描述、读取方式和地址即可使用的订阅定义"
+read_method = "rss"
+
+[locator]
+url = "https://example.com/feed.xml"

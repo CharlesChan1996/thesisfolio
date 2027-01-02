@@ -32,6 +32,31 @@ data/bars/
 
 `timezone`：`.vntrader/vt_setting.json` 中 `database.timezone = "Asia/Shanghai"`；Parquet 存 naive 时间（北京时间），`vnpy_duckdb` 读取时统一附加 `Asia/Shanghai`。旧 Parquet 无新增四列时合并写入自动补缺失，不覆盖已有标注。
 
+## 数据集定义与目录边界（0.4.4-01）
+
+定义只存一份：每个数据集一个 TOML，路径为 `<数据根目录>/sources/<稳定ID>.toml`，跟随 `THESISFOLIO_DATA_DIR`（`thesisfolio/dataset_catalog.py`）。定义只描述“是什么、怎么读、读哪里”，不含最近获取、覆盖范围、样本运行结果等；后者继续由 `bars/_overview.json`、`research.db` 等运行记录承载。
+
+必填字段：`id`（小写字母开头的稳定 ID，仅 `a-z0-9._-`）、`name`、`description`（用途/描述）、`read_method`（`parquet`/`rss`/`html`/`akshare`/`http`）、`[locator]` 定位参数。按类型可补：`type`（`market`/`news`/`indicator`/`calendar`/`subscription`，省略时由读取方式推导）、`status`（默认 `candidate`；`verified` 须有样本对照证据）、`category`、`unit`、`frequency`、`market`、`timezone`、`license`、`aliases`、`sample`。最小订阅只需 ID、名称、描述、读取方式和 `locator.url`，示例见 `configs/examples/sources/example-subscription.toml`。
+
+```toml
+id = "example-subscription"
+name = "示例 RSS 订阅"
+description = "只需 ID、名称、描述、读取方式和地址"
+read_method = "rss"
+
+[locator]
+url = "https://example.com/feed.xml"
+```
+
+```python
+from thesisfolio import dataset_catalog
+
+defn = dataset_catalog.load_definition("example-subscription")  # 按稳定 ID 读定义
+other = dataset_catalog.get_definition(candidate_id)            # 也可查公开源表候选
+```
+
+公开源表 `research_desk/channels.tsv` 的 71 项（41 RSS、24 网页、6 AKShare 入口）经 `dataset_catalog.import_channel_candidates()` 导入为候选（`status="candidate"`，不是已验证来源），候选真源仍是 TSV，不复制成 71 份定义文件。现有行情降级顺序仍由 `config/data_sources.toml`（`datacatalog.load_source_order`）管理，定义目录不替代它。
+
 ## 覆盖检查（0.4.3-03）
 
 `thesisfolio/coverage_calendar.py` 按对应市场日历逐交易日/时段核对：上市前、到期后不算缺口，节假日与停牌不算缺行，夜盘按交易日归属（周五夜盘归下一交易日），区间中间缺行、非交易日/时段外/重复 K 线与盘中未完成 K 线如实报出；结论只对请求区间负责，区间外的根不拖垮核对，`actual_count` 与 `expected_count` 同口径。只见起止两端不能判全；没有可信节假日/时段日历时标“覆盖待核对”（`unknown`），不虚构日历。分钟源历史不足时显示实际区间。`is_complete` 随时间重算，不保留写入时的过期值。索引有记录但本地文件损坏/缺失判覆盖不全，不吞成待核对。`_overview.json` 每条记录带 `coverage` 摘要（状态、实际区间、来源/展示时区、日历是否已知）；`ensure` 对待核对跳过重下载但标注状态，回测预检对待核对只警告、缺失或不全才阻断。跨市场对齐用 `align_trading_days`，按各自交易日历逐日标 present/missing/not_trading_day/unknown。
