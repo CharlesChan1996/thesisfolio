@@ -479,12 +479,19 @@ def build_workspace(limit: int = 120) -> dict:
         coverage = f"{start} ~ {end}" if start and end else "—"
         catalog.append({
             "id": f"ds:{sym}:{ex}:{interval}", "kind": "dataset", "name": f"{base_name}{label}",
-            "source": _source_label(source), "source_raw": source, "verified": not source.startswith("fixture:") and bool(source),
+            "source": _source_label(source), "source_raw": source, "verified": False,
             "coverage": coverage, "frequency": _FREQ_LABELS.get(interval, label),
             "latest": end or "—", "status": "样例" if source.startswith("fixture:") else "已获取",
             "acquired": True, "mine": False, "simulated": source.startswith("fixture:"),
             "symbol": sym, "exchange": ex, "interval": interval, "count": int(d.get("count") or 0),
             "description": f"本地 Parquet 数据湖 · {d.get('count')} 根 · 来源 {_source_label(source)}",
+            "type": "market", "code": sym, "aliases": [],
+            "coverage_local": coverage if start and end else "", "coverage_upstream": "",
+            "latest_observation": end, "last_success_at": str(d.get("fetched_at") or ""),
+            "last_failure": None, "update_failed": False,
+            "definition_status": "", "data_version": d.get("version"),
+            "primary_action": "update", "primary_action_label": "更新",
+            "search_text": f"{base_name} {sym} {ex} {source}".lower(),
             "ref": {"kind": "dataset", "symbol": sym, "exchange": ex, "interval": interval},
         })
     for it in items:
@@ -505,9 +512,35 @@ def build_workspace(limit: int = 120) -> dict:
             "material_id": it["id"], "material_type": it.get("type"), "published_at": it.get("published_at") or "",
             "first_seen_at": it.get("first_seen_at") or "", "url": it.get("url") or "",
             "raw_path": it.get("raw_path") or "", "description": snippet,
+            "type": "news" if it.get("kind") in ("news", "announcement") else "indicator",
+            "code": "", "aliases": [], "coverage_local": coverage or "",
+            "coverage_upstream": "", "latest_observation": published,
+            "last_success_at": it.get("first_seen_at") or "", "last_failure": None,
+            "update_failed": False, "definition_status": "", "data_version": None,
+            "primary_action": "update", "primary_action_label": "更新",
+            "search_text": f"{it.get('title') or ''} {source}".lower(),
             "ref": {"kind": "material", "id": it["id"]},
         })
-    catalog.sort(key=lambda r: (0 if r["kind"] == "dataset" else 1, str(r.get("latest") or "")), reverse=False)
+    # 0.4.4-02：我的定义 + 71 个公开源候选进同一目录（候选不标已验证）
+    try:
+        from thesisfolio import dataset_catalog as _dc
+        from thesisfolio import dataset_view as _dv
+        _mine = _dc.list_definitions()
+        _cands = [c for c in _dc.import_channel_candidates()
+                  if c.id not in {d.id for d in _mine}]
+        _rows = _dv.build_rows(_mine + _cands, datasets,
+                               runtime=_dv.load_runtime(),
+                               mine_ids={d.id for d in _mine})
+        for _r in _rows:
+            _r["simulated"] = False
+            _r["source_raw"] = _r["source"]
+        catalog.extend(_rows)
+    except Exception:
+        pass
+    _order = {"dataset": 0, "material": 1, "definition": 2}
+    catalog.sort(key=lambda r: (_order.get(r["kind"], 3),
+                                0 if r.get("mine") else 1,
+                                str(r.get("name") or "")))
 
     # ---- news ----
     news_items: list[dict] = []
@@ -682,6 +715,51 @@ def kline_payload(symbol: str, interval: str = "d", limit: int = 400,
     }
 
 
+def dataset_sample_payload(dataset_id: str) -> dict:
+    """0.4.4-03：按数据类型返回真实样本（最多五条）与一项主操作。"""
+    from thesisfolio import dataset_catalog as dc
+    from thesisfolio import dataset_view as dv
+    defn = dc.get_definition(dataset_id)
+    runtime = dv.load_runtime()
+    materials = load_materials(limit=120)
+    local = materials.get("datasets") or []
+    row = dv.build_rows([defn], local, runtime=runtime)[0]
+    bars, news_items, indicator_rows = [], [], []
+    if defn.type == "market" and defn.locator.get("symbol"):
+        k = kline_payload(str(defn.locator["symbol"]),
+                          str(defn.locator.get("interval") or "d"), 30,
+                          exchange=defn.locator.get("exchange"))
+        bars = k.get("bars") or []
+    elif defn.type in ("news", "subscription"):
+        news_items = [{"title": it.get("title"), "publisher": it.get("source"),
+                       "published_at": it.get("published_at")}
+                      for it in materials.get("items") or []
+                      if it.get("type") in ("observation", "evidence")]
+    elif defn.type == "indicator":
+        try:
+            from thesisfolio.research_store import ResearchStore
+            store = ResearchStore(paths.research_db(), paths.research_root())
+            try:
+                indicator_rows = dv.query_indicator(store, defn.name)
+            finally:
+                store.close()
+        except Exception:
+            indicator_rows = []
+    sample = dv.typed_sample(defn, bars=bars, news_items=news_items,
+                             indicator_rows=indicator_rows,
+                             acquired=row["acquired"],
+                             update_failed=row["update_failed"])
+    return {"id": defn.id, "name": defn.name, "type": defn.type,
+            "status": row["status"], "verified": row["verified"],
+            "coverage_local": row["coverage_local"],
+            "coverage_upstream": row["coverage_upstream"],
+            "latest_observation": row["latest_observation"],
+            "last_success_at": row["last_success_at"],
+            "last_failure": row["last_failure"],
+            "definition_version": defn.version,
+            "data_version": row["data_version"], "sample": sample}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="v0.4.1 工作台本地数据接口")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -694,6 +772,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--interval", default="d")
     p.add_argument("--limit", type=int, default=400)
     p.add_argument("--exchange", default=None)
+    p = sub.add_parser("dataset-sample")
+    p.add_argument("dataset_id")
     p = sub.add_parser("seed-demo")
     p.add_argument("--fixtures", default=str(ROOT / "fixtures" / "v0.4.1"))
     p.add_argument("--data-dir", default=None)
@@ -707,6 +787,8 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "kline":
             out = kline_payload(args.symbol, args.interval, args.limit,
                                 exchange=args.exchange)
+        elif args.cmd == "dataset-sample":
+            out = dataset_sample_payload(args.dataset_id)
         elif args.cmd == "seed-demo":
             out = seed_demo(Path(args.fixtures), data_dir=args.data_dir, research_dir=args.research_dir)
         else:

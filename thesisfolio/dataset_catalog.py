@@ -65,6 +65,8 @@ class DatasetDefinition:
     license: str = ""
     aliases: tuple[str, ...] = ()
     sample: Any = field(default_factory=list)
+    version: int = 1
+    upstream_coverage: str = ""
 
     def __post_init__(self):
         _validate_id(self.id)
@@ -89,7 +91,7 @@ class DatasetDefinition:
                 raise ValueError(f"{read_method} 定义必须在 locator 中提供 url")
         aliases = _normalize_aliases(self.aliases)
 
-        for name in ("category", "unit", "frequency", "market", "timezone", "license"):
+        for name in ("category", "unit", "frequency", "market", "timezone", "license", "upstream_coverage"):
             value = getattr(self, name)
             if value is not None and not isinstance(value, str):
                 raise ValueError(f"{name} 必须是字符串")
@@ -103,7 +105,9 @@ class DatasetDefinition:
         object.__setattr__(self, "status", status)
         object.__setattr__(self, "locator", locator)
         object.__setattr__(self, "aliases", aliases)
-        for name in ("category", "unit", "frequency", "market", "timezone", "license"):
+        if not isinstance(self.version, int) or isinstance(self.version, bool) or self.version < 1:
+            raise ValueError("version 必须是 >=1 的整数（定义版本，与资料版本分开）")
+        for name in ("category", "unit", "frequency", "market", "timezone", "license", "upstream_coverage"):
             value = getattr(self, name)
             object.__setattr__(self, name, value.strip() if isinstance(value, str) else "")
 
@@ -132,6 +136,8 @@ class DatasetDefinition:
             "license": self.license,
             "aliases": list(self.aliases),
             "sample": self.sample,
+            "version": self.version,
+            "upstream_coverage": self.upstream_coverage,
         }
 
     @classmethod
@@ -163,6 +169,8 @@ class DatasetDefinition:
             license=data.get("license", ""),
             aliases=data.get("aliases", ()),
             sample=data.get("sample", []),
+            version=data.get("version", 1),
+            upstream_coverage=data.get("upstream_coverage", ""),
         )
 
 
@@ -260,7 +268,10 @@ def serialize_definition(definition: DatasetDefinition) -> str:
         f"type = {_toml_value(definition.type)}",
         f"read_method = {_toml_value(definition.read_method)}",
         f"status = {_toml_value(definition.status)}",
+        f"version = {_toml_value(definition.version)}",
     ]
+    if definition.upstream_coverage:
+        lines.append(f"upstream_coverage = {_toml_value(definition.upstream_coverage)}")
     for name in ("category", "unit", "frequency", "market", "timezone", "license"):
         value = getattr(definition, name)
         if value:
@@ -298,6 +309,14 @@ def save_definition(definition: DatasetDefinition, root: Path | None = None) -> 
     if not isinstance(definition, DatasetDefinition):
         raise TypeError("save_definition 需要 DatasetDefinition")
     path = definition_path(definition.id, root)
+    if path.exists():
+        try:
+            existing = load_definition(definition.id, root)
+        except Exception:
+            existing = None
+        if existing is not None and existing != definition:
+            from dataclasses import replace as _replace
+            definition = _replace(definition, version=max(definition.version, existing.version + 1))
     text = serialize_definition(definition)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{definition.id}.", suffix=".tmp", dir=path.parent)

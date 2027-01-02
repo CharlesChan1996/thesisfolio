@@ -22,6 +22,7 @@
 | 数据需求推断、覆盖检查、manifest | `thesisfolio/dataflow.py` |
 | 数据源降级顺序配置 | `config/data_sources.toml`（`datacatalog.load_source_order`） |
 | 数据集定义目录（`data/sources/<id>.toml`、公开源表候选导入） | `thesisfolio/dataset_catalog.py`（`configs/examples/sources/` 示例） |
+| 六列目录/按类型样本/模型渐进读取/来源验证切换/可修订指标 | `thesisfolio/dataset_view.py`（运行结果 `sources/_runtime.json`；`quant_api.py datasets/dataset`） |
 | PanWatch 等第三方多市场 Provider | 暂缓；验证检查点后按计划作为 v0.4.10 候选评估，当前无默认 Provider |
 | 数据根目录（`THESISFOLIO_DATA_DIR`） | `thesisfolio/paths.py` |
 | 回测/配置读取 | `thesisfolio/config.py`、`thesisfolio/backtest.py` |

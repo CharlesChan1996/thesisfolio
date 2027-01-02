@@ -57,6 +57,14 @@ other = dataset_catalog.get_definition(candidate_id)            # 也可查公�
 
 公开源表 `research_desk/channels.tsv` 的 71 项（41 RSS、24 网页、6 AKShare 入口）经 `dataset_catalog.import_channel_candidates()` 导入为候选（`status="candidate"`，不是已验证来源），候选真源仍是 TSV，不复制成 71 份定义文件。现有行情降级顺序仍由 `config/data_sources.toml`（`datacatalog.load_source_order`）管理，定义目录不替代它。
 
+## 目录视图、来源健康与可修订指标（0.4.4-02..06）
+
+`thesisfolio/dataset_view.py` 把定义、本地数据与运行结果合成六列目录（名称/来源/覆盖/频率/最近更新/状态）：上游可提供范围（定义 `upstream_coverage`）与本地已有范围分开，最新观测与最后成功获取分开，已获取与更新失败可同时成立。运行结果（最近成功/失败原因/实际渠道/已引用样本快照）记在 `<数据根>/sources/_runtime.json`，不写回定义；定义自带 `version`，编辑/停用/恢复时递增，与资料版本分开。样本对照通过才标 `verified`；同口径已验证备选可切换并记录实际渠道；字段/单位/频率漂移停写该批次。
+
+模型渐进读取：`python scripts/quant_api.py datasets [--query 豆粕]` 只给摘要（名称/用途/覆盖/权限），`python scripts/quant_api.py dataset <ID|中文名|别名> [--start --end]` 给字段、样例、区间、版本、原文定位与时间；Pi 侧对应单个 `dataset_catalog` 工具。
+
+可修订指标复用 `research.db` 的 `observation`（kind=`indicator`）：按指标/对象/观测期/发布时间/版本读取，同一观测期预估、修订预估与实到并存，原始单位与转换依据一并保留（`dataset_view.record_indicator` / `query_indicator`）。
+
 ## 覆盖检查（0.4.3-03）
 
 `thesisfolio/coverage_calendar.py` 按对应市场日历逐交易日/时段核对：上市前、到期后不算缺口，节假日与停牌不算缺行，夜盘按交易日归属（周五夜盘归下一交易日），区间中间缺行、非交易日/时段外/重复 K 线与盘中未完成 K 线如实报出；结论只对请求区间负责，区间外的根不拖垮核对，`actual_count` 与 `expected_count` 同口径。只见起止两端不能判全；没有可信节假日/时段日历时标“覆盖待核对”（`unknown`），不虚构日历。分钟源历史不足时显示实际区间。`is_complete` 随时间重算，不保留写入时的过期值。索引有记录但本地文件损坏/缺失判覆盖不全，不吞成待核对。`_overview.json` 每条记录带 `coverage` 摘要（状态、实际区间、来源/展示时区、日历是否已知）；`ensure` 对待核对跳过重下载但标注状态，回测预检对待核对只警告、缺失或不全才阻断。跨市场对齐用 `align_trading_days`，按各自交易日历逐日标 present/missing/not_trading_day/unknown。

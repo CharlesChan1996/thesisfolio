@@ -164,6 +164,10 @@ export async function startWorkbenchServer(options = {}) {
         return sendJson(res, 200, await runtime.kline(symbol, interval, limit));
       }
 
+      if (req.method === 'GET' && pathname === '/api/dataset-sample') {
+        return sendJson(res, 200, await runtime.datasetSample(url.searchParams.get('id') || ''));
+      }
+
       if (req.method === 'GET' && pathname === '/api/events') {
         const afterParam = url.searchParams.get('after') || req.headers['last-event-id'] || '0';
         res.writeHead(200, {

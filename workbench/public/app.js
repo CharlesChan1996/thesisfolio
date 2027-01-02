@@ -396,7 +396,7 @@ function filteredCatalog() {
     if (view.data.filter === 'acquired' && !r.acquired) return false;
     if (view.data.filter === 'mine' && !r.mine) return false;
     if (!q) return true;
-    return `${r.name || ''} ${r.source || ''} ${r.description || ''} ${r.symbol || ''} ${r.coverage || ''}`.toLowerCase().includes(q);
+    return (r.search_text || `${r.name || ''} ${r.source || ''} ${r.symbol || ''}`).toLowerCase().includes(q);
   });
 }
 function renderCatalog() {
@@ -436,7 +436,25 @@ function restoreCatalogFocus() {
   if (row && view.data.focus === 'catalog') row.focus({ preventScroll: true });
 }
 
+function renderTypedSample(sample) {
+  if (!sample || sample.state !== 'ok') {
+    return `<p class="muted small">${esc(sample?.message || '暂无样本。')}</p>`;
+  }
+  const rows = sample.rows || [];
+  if (sample.type === 'market') {
+    const trend = (sample.trend || []).filter((x) => Number.isFinite(Number(x)));
+    const spark = trend.length > 1 ? `<svg class="spark" viewBox="0 0 100 24" preserveAspectRatio="none" aria-label="趋势"><polyline points="${trend.map((v, i) => `${(i / (trend.length - 1) * 100).toFixed(1)},${(22 - (Number(v) - Math.min(...trend)) / Math.max(1e-9, Math.max(...trend) - Math.min(...trend)) * 20).toFixed(1)}`).join(' ')}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>` : '';
+    return `${spark}<table class="data-sample-table"><thead><tr><th>日期</th><th>开</th><th>高</th><th>低</th><th>收</th><th>量</th></tr></thead><tbody>${rows.map((b) => `<tr><td>${esc(b.date)}</td><td>${fmtNum(b.open)}</td><td>${fmtNum(b.high)}</td><td>${fmtNum(b.low)}</td><td>${fmtNum(b.close)}</td><td>${fmtNum(b.volume, 0)}</td></tr>`).join('')}</tbody></table>`;
+  }
+  if (sample.type === 'news' || sample.type === 'subscription') {
+    return `<table class="data-sample-table"><thead><tr><th>标题</th><th>发布方</th><th>发布时间</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(r.title)}</td><td>${esc(r.publisher)}</td><td>${esc(fmtTime(r.published_at, { seconds: true }) || '未知')}</td></tr>`).join('')}</tbody></table>`;
+  }
+  const rev = { estimate: '预估', revised: '修订预估', actual: '实到' };
+  return `<table class="data-sample-table"><thead><tr><th>观测期</th><th>数值</th><th>单位</th><th>修订</th><th>发布时间</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(r.period || '')}</td><td>${fmtNum(r.value)}</td><td>${esc(r.unit || '')}</td><td>${esc(rev[r.revision] || r.revision || '')}</td><td>${esc(fmtTime(r.published_at, { seconds: true }) || '未知')}</td></tr>`).join('')}</tbody></table>`;
+}
+let catalogDrawerSeq = 0;
 async function openCatalogDrawer(id) {
+  const seq = ++catalogDrawerSeq;
   const row = (workspace?.catalog || []).find((r) => String(r.id) === String(id));
   if (!row) return;
   view.data.selectedId = row.id;
@@ -457,6 +475,7 @@ async function openCatalogDrawer(id) {
     $('drawer-open-market').addEventListener('click', () => { closeGenericDrawer(); openMarket(pageCurrentSymbol(row.exchange ? `${row.symbol}.${row.exchange}` : row.symbol), row.interval, { attach: true }); });
     try {
       const k = await api(`/api/kline?symbol=${encodeURIComponent(row.exchange ? `${row.symbol}.${row.exchange}` : row.symbol)}&interval=${encodeURIComponent(row.interval)}&limit=5`);
+      if (seq !== catalogDrawerSeq) return; // 连点：旧请求不覆盖新对象
       const box = $('drawer-sample');
       if (!box) return;
       const bars = (k.bars || []).slice(-5);
@@ -464,6 +483,37 @@ async function openCatalogDrawer(id) {
         ? `<table class="data-sample-table"><thead><tr><th>日期</th><th>开</th><th>高</th><th>低</th><th>收</th><th>量</th></tr></thead><tbody>${bars.map((b) => `<tr><td>${esc(b.date)}</td><td>${fmtNum(b.open)}</td><td>${fmtNum(b.high)}</td><td>${fmtNum(b.low)}</td><td>${fmtNum(b.close)}</td><td>${fmtNum(b.volume, 0)}</td></tr>`).join('')}</tbody></table><p class="muted small">共 ${k.count} 根；来源 ${esc(k.source_label || k.source)}；复权口径 ${esc(k.adjust || '不复权')}；单位 ${esc(k.unit || '未标注')}。</p>`
         : '<p class="muted small">没有本地样本。</p>';
     } catch (e) {
+      if (seq !== catalogDrawerSeq) return;
+      const box = $('drawer-sample'); if (box) box.innerHTML = `<p class="banner error">读取样本失败：${esc(e.message)}</p>`;
+    }
+  } else if (row.kind === 'definition') {
+    $('drawer-title').textContent = '数据详情';
+    $('drawer-body').innerHTML = `<div class="muted small">${esc(row.status)} · 定义版本 v${esc(row.definition_version ?? 1)}${row.data_version != null ? ` · 资料版本 v${esc(row.data_version)}` : ''}</div>
+      <table class="kv">
+        <tr><th>名称</th><td>${esc(row.name)}</td></tr>
+        <tr><th>来源</th><td>${esc(row.source)}</td></tr>
+        <tr><th>上游范围</th><td>${esc(row.coverage_upstream || '未标注')}</td></tr>
+        <tr><th>本地范围</th><td>${esc(row.coverage_local || '尚未获取')}</td></tr>
+        <tr><th>最新观测</th><td>${esc(row.latest_observation || '—')}</td></tr>
+        <tr><th>最后成功获取</th><td>${esc(row.last_success_at ? fmtTime(row.last_success_at, { seconds: true }) : '—')}</td></tr>
+        ${row.last_failure ? `<tr><th>最近失败</th><td>${esc(row.last_failure.reason || '')}（${esc(fmtTime(row.last_failure.at, { seconds: true }))}）</td></tr>` : ''}
+        <tr><th>用途</th><td>${esc(row.description || '')}</td></tr>
+      </table>
+      <h3>真实样本（最多 5 条）</h3><div id="drawer-sample">读取中…</div>
+      <div class="drawer-actions"><button id="drawer-primary" class="primary-btn" type="button">${esc(row.primary_action_label || '试取')}</button></div>`;
+    showGenericDrawer();
+    $('drawer-primary').addEventListener('click', () => {
+      toast(row.definition_status === 'candidate'
+        ? '候选来源需先试取对照样本后才标可用；试取入口在 v0.4.7 个人来源接入，当前不冒报成功'
+        : '取数走统一入口 scripts/data_import.py fetch；界面内一键取数随 v0.4.5–0.4.8 逐屏接入');
+    });
+    try {
+      const d = await api(`/api/dataset-sample?id=${encodeURIComponent(row.id)}`);
+      if (seq !== catalogDrawerSeq) return; // 连点：旧请求不覆盖新对象
+      const box = $('drawer-sample'); if (!box) return;
+      box.innerHTML = renderTypedSample(d.sample);
+    } catch (e) {
+      if (seq !== catalogDrawerSeq) return;
       const box = $('drawer-sample'); if (box) box.innerHTML = `<p class="banner error">读取样本失败：${esc(e.message)}</p>`;
     }
   } else {
