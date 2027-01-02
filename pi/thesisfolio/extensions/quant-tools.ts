@@ -88,6 +88,24 @@ export default function quantTools(pi: ExtensionAPI) {
   });
 
   pi.registerTool({
+    name: "dataset_catalog",
+    label: "数据目录（渐进读取）",
+    description: "Progressive dataset catalog shared with the data screen: without ref, returns summaries only (name/purpose/coverage/permission, searchable by Chinese name/alias/code/source); with ref (dataset ID, Chinese name, or alias — all resolve to the same dataset), returns fields, typed sample, requested range, definition/data versions, original locator and times. Candidates are not verified sources.",
+    parameters: Type.Object({
+      query: Type.Optional(Type.String({ description: "摘要层搜索词（名称/别名/代码/来源），可选" })),
+      ref: Type.Optional(Type.String({ description: "数据集 ID、中文名或别名；给了就取详情层" })),
+      start: Type.Optional(Type.String({ description: "详情区间开始 YYYY-MM-DD，可选" })),
+      end: Type.Optional(Type.String({ description: "详情区间结束 YYYY-MM-DD，可选" })),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      const args = params.ref
+        ? ["dataset", params.ref, ...(params.start ? ["--start", params.start] : []), ...(params.end ? ["--end", params.end] : [])]
+        : ["datasets", ...(params.query ? ["--query", params.query] : [])];
+      return { content: [{ type: "text", text: await runQuantApi(ctx, args) }] };
+    },
+  });
+
+  pi.registerTool({
     name: "market_catalog",
     label: "数据目录",
     description: "List commonly used futures main-continuous codes, index codes and ETF codes available from AKShare.",

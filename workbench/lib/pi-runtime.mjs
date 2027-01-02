@@ -799,6 +799,12 @@ export class PiRuntime {
     return data;
   }
 
+  async datasetSample(id) {
+    const dsId = String(id || '').trim();
+    if (!/^[a-z][a-z0-9._-]{0,63}$/.test(dsId)) throw new WorkbenchError(400, 'bad_dataset', '数据集 ID 不合法');
+    return this._runDataHelper(['dataset-sample', dsId]);
+  }
+
   _buildPrompt(text, refs) {
     const lines = [];
     if (refs.length) {

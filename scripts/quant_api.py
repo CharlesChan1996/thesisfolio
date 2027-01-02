@@ -70,6 +70,13 @@ def main(argv=None):
     p_w.add_argument("symbols", nargs="*")
 
     sub.add_parser("catalog")
+    p_ds = sub.add_parser("datasets")
+    p_ds.add_argument("--query", default="")
+    p_ds.add_argument("--limit", type=int, default=20)
+    p_d = sub.add_parser("dataset")
+    p_d.add_argument("ref")
+    p_d.add_argument("--start", default="")
+    p_d.add_argument("--end", default="")
 
     a = ap.parse_args(argv)
     if a.cmd == "overview":
@@ -82,6 +89,29 @@ def main(argv=None):
         print(json.dumps(dict(futures=fut, indices=[dict(symbol=c, name=n, exchange=e) for c, n, e in cat.INDEX_DEFAULTS],
                               etf=[dict(symbol=c, name=n, exchange=e) for c, n, e in cat.ETF_DEFAULTS]),
                          ensure_ascii=False))
+        return 0
+    if a.cmd in ("datasets", "dataset"):
+        # 0.4.4-04 渐进读取：先摘要，按 ID/中文名/别名取详情；不整份注入
+        from thesisfolio import dataset_catalog as dc
+        from thesisfolio import dataset_view as dv
+        mine = dc.list_definitions()
+        defs = mine + [c for c in dc.import_channel_candidates()
+                       if c.id not in {d.id for d in mine}]
+        local = datalake.summary()
+        runtime = dv.load_runtime()
+        if a.cmd == "datasets":
+            print(json.dumps({"datasets": dv.catalog_summary(
+                defs, local, runtime, query=a.query, limit=a.limit),
+                "note": "摘要层：名称/用途/覆盖/权限；详情用 dataset <ID或中文名或别名>"},
+                ensure_ascii=False))
+            return 0
+        try:
+            detail = dv.dataset_detail(defs, a.ref, local, runtime,
+                                       start=a.start, end=a.end)
+        except LookupError as e:
+            print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(detail, ensure_ascii=False, default=str))
         return 0
     if a.cmd == "bars":
         # 经统一身份选唯一数据集：同号多份未消歧报错要求选择，不混读

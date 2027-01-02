@@ -167,7 +167,7 @@ try {
   const ws = wsResp.data;
   const latest = ws.overview?.latest_change;
   const m0 = (ws.market?.rows || []).find((r) => r.code === 'M0');
-  check('四屏数据接口返回本地目录/新闻/行情/概览', wsResp.status === 200 && ws.catalog?.length === 2 && ws.news?.items?.length === 1 && !!m0 && ws.overview?.has_any === true, `catalog=${ws.catalog?.length}`);
+  check('四屏数据接口返回本地目录/新闻/行情/概览', wsResp.status === 200 && ws.catalog?.length === 73 && ws.news?.items?.length === 1 && !!m0 && ws.overview?.has_any === true, `catalog=${ws.catalog?.length}`);
   check('研究概览首条为真实资料且摘要去除元数据头', latest?.title === '本周大豆到港预估下调 8 万吨' && String(latest?.summary || '').startsWith('据国家粮油信息中心') && !String(latest?.summary || '').includes('发布时间：'), latest?.summary?.slice(0, 60));
   check('首条变化与重要新闻按同一原件去重', ws.overview?.news?.length === 0, `key_news=${ws.overview?.news?.length}`);
   check('行情数据为本地真实 M0 日线（价格/日期/单位/来源）', m0?.price === 2864 && m0?.date === '2026-12-18' && m0?.unit === '元/吨' && m0?.exchange_name === '大连商品交易所' && m0?.source_label === '本地样例（模拟）', JSON.stringify({ price: m0?.price, date: m0?.date, unit: m0?.unit }));
@@ -192,7 +192,7 @@ try {
 
     // 2. Data screen: table, filter, drawer
     await page.eval(`document.getElementById('tab-data').click()`);
-    await page.waitFor(`document.querySelectorAll('.catalog-row').length===2`, 6000);
+    await page.waitFor(`document.querySelectorAll('.catalog-row').length===73`, 6000);
     const dataInfo = await page.eval(`(()=>{document.getElementById('catalog-search').value='豆粕'; document.getElementById('catalog-search').dispatchEvent(new Event('input',{bubbles:true})); return {rows:document.querySelectorAll('.catalog-row').length, headers:[...document.querySelectorAll('.catalog-table th')].map(x=>x.innerText)};})()`);
     check('数据目录：六列目录、搜索过滤只筛不发消息', dataInfo.rows === 1 && dataInfo.headers.join(',') === '数据名称,来源,覆盖范围,更新频率,最近更新,状态', dataInfo.headers.join(','));
     await page.eval(`document.querySelector('.catalog-row').click()`);
@@ -387,7 +387,7 @@ try {
     const emptyMarketText = await page.eval(`document.getElementById('watchlist-list').innerText + ' ' + document.getElementById('market-chart').innerText`);
     await page.eval(`document.getElementById('tab-data').click()`); await sleep(300);
     const emptyDataText = await page.eval(`document.getElementById('catalog-tbody').innerText`);
-    check('空数据四屏显示明确空状态，不展示演示内容', emptyResearchText.includes('暂无本地更新') && emptyNewsText.includes('本地暂无新闻资料') && emptyMarketText.includes('本地自选为空') && emptyDataText.includes('本地暂无数据'), 'empty research/news/market/data');
+    check('空数据四屏显示明确空状态，不展示演示内容', emptyResearchText.includes('暂无本地更新') && emptyNewsText.includes('本地暂无新闻资料') && emptyMarketText.includes('本地自选为空') && emptyDataText.includes('候选（未验证）'), 'empty research/news/market/data');
     await srvEmpty.close();
     // loading + error + retry states via CDP Fetch interception (workspace API fails once)
     let pausedWorkspace = [];
@@ -408,7 +408,7 @@ try {
     await page.send('Fetch.disable', {}, page.sid);
     page.fetchHandler = null;
     await page.eval(`document.querySelector('[data-retry-workspace]').click()`);
-    await page.waitFor(`document.querySelectorAll('.catalog-row').length===2`, 12000);
+    await page.waitFor(`document.querySelectorAll('.catalog-row').length===73`, 12000);
     check('失败后点击重试可恢复，且保留主输入与其他 Tab', await page.eval(`!!document.getElementById('prompt') && document.querySelectorAll('.tab').length===4`), 'retry recovered');
   }
 

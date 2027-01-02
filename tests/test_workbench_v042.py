@@ -72,7 +72,8 @@ class WorkbenchV042Tests(unittest.TestCase):
             self.assertNotIn("首次获取：", latest["summary"])
             # 首条变化与重要新闻按原件去重
             self.assertEqual(ws["overview"]["news"], [])
-            self.assertEqual(len(ws["catalog"]), 2)
+            self.assertEqual(len(ws["catalog"]), 73)  # 0.4.4-02: 本地2 + 71候选
+            self.assertFalse(any(r["verified"] for r in ws["catalog"] if r.get("definition_status") == "candidate"))
             self.assertEqual(ws["catalog"][0]["name"], "豆粕主连日线")
             self.assertEqual(ws["catalog"][0]["source"], "本地样例（模拟）")
             self.assertFalse(ws["catalog"][0]["verified"])

@@ -20,7 +20,7 @@ TZ = timezone(timedelta(hours=8))
 SCHEMA_VERSION = 3
 
 OBSERVATION_KINDS = (
-    "news", "announcement", "macro", "weather", "market", "position", "fundamental", "note",
+    "news", "announcement", "macro", "weather", "market", "position", "fundamental", "note", "indicator",
 )
 EVENT_STATUSES = ("rumor", "reported", "confirmed", "implementing", "revised", "closed")
 THESIS_STATUSES = ("active", "hit", "miss", "expired", "dropped")
