@@ -1,0 +1,21 @@
+# Noodle 配置。provider 名义上是 "codex"，仅借用其 exec JSONL 协议；
+# 实际执行的是 adapters/noodle-provider/codex wrapper，背后是 pi + DeepSeek
+# （仓库约定见 ~/AGENTS.md），不使用 Claude/Codex 账号。
+mode = "supervised"
+
+[routing.defaults]
+provider = "codex"
+model = "deepseek-flash"
+
+[skills]
+paths = [".agents/skills"]
+
+[agents.codex]
+# Noodle 在此目录下找名为 codex 的可执行文件，即我们的 pi wrapper。
+path = "adapters/noodle-provider"
+
+[adapters.backlog.scripts]
+sync = "adapters/backlog-sync"
+add = "adapters/backlog-add"
+done = "adapters/backlog-done"
+edit = "adapters/backlog-edit"
