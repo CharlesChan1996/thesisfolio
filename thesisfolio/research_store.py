@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 TZ = timezone(timedelta(hours=8))
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 9
 
 OBSERVATION_KINDS = (
     "news", "announcement", "macro", "weather", "market", "position", "fundamental", "note", "indicator",
@@ -231,6 +231,13 @@ CREATE TABLE IF NOT EXISTS prediction (
     interval TEXT NOT NULL DEFAULT 'd',
     settlement_rule TEXT,
     status TEXT NOT NULL DEFAULT 'open',
+    statement TEXT,
+    probability REAL,
+    origin TEXT,
+    caliber_json TEXT,
+    supersedes_id TEXT,
+    frozen_topic TEXT,
+    frozen_confidence REAL,
     created_at TEXT NOT NULL,
     FOREIGN KEY (thesis_id) REFERENCES thesis(id)
 );
@@ -355,6 +362,18 @@ class ResearchStore:
             self._migrate_v2(cur)
         if old_version < 3:
             self._migrate_v3(cur)
+        if old_version < 4:
+            self._migrate_v4(cur)
+        if old_version < 5:
+            self._migrate_v5(cur)
+        if old_version < 6:
+            self._migrate_v6(cur)
+        if old_version < 7:
+            self._migrate_v7(cur)
+        if old_version < 8:
+            self._migrate_v8(cur)
+        if old_version < 9:
+            self._migrate_v9(cur)
         if row is None:
             cur.execute("INSERT INTO meta(key, value) VALUES('schema_version', ?)", (str(SCHEMA_VERSION),))
         elif old_version < SCHEMA_VERSION:
@@ -402,6 +421,46 @@ class ResearchStore:
             "verification_reason=COALESCE(verification_reason, ?) "
             "WHERE verification_status IS NULL OR verification_status NOT IN "
             "('verified','manual','legacy_unknown')", (LEGACY_REASON,))
+
+    def _migrate_v4(self, cur: sqlite3.Cursor) -> None:
+        """0.4.8：研究问题 + 冻结引用表（判断/连接复用 decision/link）。"""
+        from .research_record import SCHEMA_V4
+        cur.executescript(SCHEMA_V4)
+
+    def _migrate_v5(self, cur: sqlite3.Cursor) -> None:
+        """0.5.0：持续追踪问题/对象/来源/材料关联/检查记录表。"""
+        from .tracking import SCHEMA_V5
+        cur.executescript(SCHEMA_V5)
+
+    def _migrate_v6(self, cur: sqlite3.Cursor) -> None:
+        """0.5.1：定时计划/共用采集状态/运行/缺口/锁表 + 来源口径列。
+
+        迁移只建表，不创建任何计划、不打开旧订阅。"""
+        from .tracking_schedule import SCHEMA_V6
+        cur.executescript(SCHEMA_V6)
+        self._add_column_if_missing(cur, "tracking_source", "caliber", "TEXT")
+
+    def _migrate_v7(self, cur: sqlite3.Cursor) -> None:
+        """0.5.2：变化提醒规则/提醒/设置/静音/模型运行/反馈/评估表。
+
+        迁移只建表，自动分析默认关，不打开任何模型调用。"""
+        from .tracking_alerts import SCHEMA_V7
+        cur.executescript(SCHEMA_V7)
+
+    def _migrate_v8(self, cur: sqlite3.Cursor) -> None:
+        """0.6.0：历史案例对照冻结候选/摘要版本表。迁移只建表。"""
+        from .history_review import SCHEMA_V8
+        cur.executescript(SCHEMA_V8)
+
+    def _migrate_v9(self, cur: sqlite3.Cursor) -> None:
+        """v0.7.0：预测冻结列 + 复盘建议表。旧预测提交者无法判明标 legacy，
+        单列不进可信统计；迁移不改旧判断内容。"""
+        from .prediction_review import PREDICTION_V9_COLUMNS, SCHEMA_V9
+        for col, decl in PREDICTION_V9_COLUMNS:
+            self._add_column_if_missing(cur, "prediction", col, decl)
+        cur.execute("UPDATE prediction SET origin='legacy' "
+                    "WHERE origin IS NULL OR origin=''")
+        cur.executescript(SCHEMA_V9)
 
     def schema_version(self) -> int:
         row = self.conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
@@ -562,6 +621,31 @@ class ResearchStore:
             (event_id, observation_id, role, now_iso()),
         )
 
+    def attach_observation(self, event_id: str, observation_id: str,
+                           role: str = "report") -> None:
+        """0.4.6：把材料挂到事件并标角色（原文/转载/更正/反证等），可更新角色。"""
+        if not self._one("SELECT id FROM event WHERE id=?", (event_id,)):
+            raise ValueError(f"event 不存在：{event_id}")
+        if not self._one("SELECT id FROM observation WHERE id=?", (observation_id,)):
+            raise ValueError(f"observation 不存在：{observation_id}")
+        self.conn.execute(
+            "INSERT INTO event_observation(event_id,observation_id,role,added_at) "
+            "VALUES(?,?,?,?) ON CONFLICT(event_id,observation_id) "
+            "DO UPDATE SET role=excluded.role",
+            (event_id, observation_id, role, now_iso()))
+        self.conn.commit()
+
+    def set_job_status(self, job_id: str, status: str) -> dict:
+        """0.4.6：停用/恢复跟踪记录（取消关注不删除材料）。"""
+        if not self._one("SELECT id FROM job WHERE id=?", (job_id,)):
+            raise ValueError(f"job 不存在：{job_id}")
+        self.conn.execute(
+            "UPDATE job SET status=?, updated_at=? WHERE id=?",
+            (status, now_iso(), job_id))
+        self.conn.commit()
+        return self._decode_job(
+            self._one("SELECT * FROM job WHERE id=?", (job_id,)) or {})
+
     def update_event(self, event_id: str, status: str, summary: str | None = None,
                      reason: str | None = None, source_observation_id: str | None = None) -> dict:
         if status not in EVENT_STATUSES:
@@ -696,7 +780,9 @@ class ResearchStore:
             "next_review_at,status,reason,created_at FROM thesis_version WHERE thesis_id=? ORDER BY version",
             (thesis_id,))
         t["evidence"] = self._rows("SELECT * FROM evidence WHERE thesis_id=? ORDER BY created_at", (thesis_id,))
-        preds = self._rows("SELECT * FROM prediction WHERE thesis_id=? ORDER BY created_at", (thesis_id,))
+        from .prediction_review import decode_prediction
+        preds = [decode_prediction(r) for r in self._rows(
+            "SELECT * FROM prediction WHERE thesis_id=? ORDER BY created_at", (thesis_id,))]
         for pr in preds:
             pr["outcome"] = self.get_outcome(pr["id"])
         t["predictions"] = preds
@@ -774,28 +860,89 @@ class ResearchStore:
     def add_prediction(self, thesis_id: str | None = None, *, symbol: str, direction: str, expiry: Any,
                        target_low: float | None = None, target_high: float | None = None,
                        baseline_price: float | None = None, baseline_at: Any = None,
-                       interval: str = "d", settlement_rule: str | None = None) -> dict:
-        if thesis_id and not self._one("SELECT id FROM thesis WHERE id=?", (thesis_id,)):
-            raise ValueError(f"thesis 不存在：{thesis_id}")
+                       interval: str = "d", settlement_rule: str | None = None,
+                       statement: str | None = None, probability: float | None = None,
+                       origin: str = "user", caliber: dict | None = None,
+                       supersedes_id: str | None = None,
+                       topic: str | None = None) -> dict:
+        """冻结一条可检验判断（v0.7.0-01）。
+
+        origin='user' 表示用户明确提交（本方法的默认调用方是用户入口）；
+        模型推测须 origin='model'，可结算留痕但不进可信统计/校准。
+        提交时冻结原话、概率、价格口径与分组快照（主题/信心取当时
+        thesis 值），后续 thesis 改判不改变本条分组与评价条件。
+        """
+        thesis = None
+        if thesis_id:
+            thesis = self._one("SELECT * FROM thesis WHERE id=?", (thesis_id,))
+            if not thesis:
+                raise ValueError(f"thesis 不存在：{thesis_id}")
         if direction not in DIRECTIONS:
             raise ValueError(f"方向应为 {DIRECTIONS}")
         if not symbol:
             raise ValueError("prediction 需要 symbol")
+        if origin not in ("user", "model"):
+            raise ValueError("origin 只能是 user（用户明确提交）或 model（模型推测）")
+        if probability is not None and not (0.0 <= float(probability) <= 1.0):
+            raise ValueError("probability 须在 0-1（方向事件发生的明确概率）")
+        if caliber is not None and not isinstance(caliber, dict):
+            raise ValueError("caliber 须是价格口径对象（price_kind/adjust/channel 等）")
+        if supersedes_id and not self._one(
+                "SELECT id FROM prediction WHERE id=?", (supersedes_id,)):
+            raise ValueError(f"被修订的 prediction 不存在：{supersedes_id}")
         now = now_iso()
         pid = self._next_id("PRED", "prediction")
         row = dict(id=pid, thesis_id=thesis_id, symbol=symbol, baseline_at=normalize_dt(baseline_at, now),
                    baseline_price=baseline_price, direction=direction,
                    target_low=target_low, target_high=target_high,
                    expiry=normalize_dt(expiry), interval=interval or "d",
-                   settlement_rule=settlement_rule, status="open", created_at=now)
+                   settlement_rule=settlement_rule, status="open",
+                   statement=statement,
+                   probability=float(probability) if probability is not None else None,
+                   origin=origin,
+                   caliber_json=self._dumps(caliber) if caliber else None,
+                   supersedes_id=supersedes_id,
+                   frozen_topic=topic if topic is not None else (thesis or {}).get("topic"),
+                   frozen_confidence=(thesis or {}).get("confidence"),
+                   created_at=now)
         self.conn.execute(
             "INSERT INTO prediction(id,thesis_id,symbol,baseline_at,baseline_price,direction,target_low,"
-            "target_high,expiry,interval,settlement_rule,status,created_at) VALUES(:id,:thesis_id,:symbol,:baseline_at,"
-            ":baseline_price,:direction,:target_low,:target_high,:expiry,:interval,:settlement_rule,:status,:created_at)", row)
+            "target_high,expiry,interval,settlement_rule,status,statement,probability,origin,caliber_json,"
+            "supersedes_id,frozen_topic,frozen_confidence,created_at) VALUES(:id,:thesis_id,:symbol,:baseline_at,"
+            ":baseline_price,:direction,:target_low,:target_high,:expiry,:interval,:settlement_rule,:status,"
+            ":statement,:probability,:origin,:caliber_json,:supersedes_id,:frozen_topic,:frozen_confidence,"
+            ":created_at)", row)
         if thesis_id:
             self.add_link("thesis", thesis_id, "prediction", pid, "predicts")
         self.conn.commit()
-        return row
+        from .prediction_review import decode_prediction
+        return decode_prediction(row)
+
+    def revise_prediction(self, prediction_id: str, **changes) -> dict:
+        """改判新建记录（v0.7.0-01）：旧判断原样保留，分组不跟随新版本。
+
+        未指定的条款继承旧记录；分组快照按修订时 thesis 当前值重新冻结。
+        """
+        old = self._one("SELECT * FROM prediction WHERE id=?", (prediction_id,))
+        if not old:
+            raise ValueError(f"prediction 不存在：{prediction_id}")
+        allowed = {"symbol", "direction", "expiry", "target_low", "target_high",
+                   "baseline_price", "baseline_at", "interval", "settlement_rule",
+                   "statement", "probability", "caliber", "topic", "thesis_id"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise ValueError(f"revise_prediction 不支持修改：{sorted(unknown)}")
+        from .prediction_review import decode_prediction
+        old = decode_prediction(old)
+        kw = {k: old.get(k) for k in
+              ("symbol", "direction", "expiry", "target_low", "target_high",
+               "baseline_price", "baseline_at", "interval", "settlement_rule",
+               "statement", "probability")}
+        kw["caliber"] = old.get("caliber")
+        kw.update(changes)
+        thesis_id = kw.pop("thesis_id", old.get("thesis_id"))
+        return self.add_prediction(thesis_id, origin="user",
+                                   supersedes_id=prediction_id, **kw)
 
     # ---------------- 通用 link / job / decision / run ----------------
     def add_link(self, from_type: str, from_id: str, to_type: str, to_id: str,
@@ -1026,9 +1173,13 @@ class ResearchStore:
             where.append("thesis_id=?"); params.append(thesis_id)
         rows = self._rows(f"SELECT * FROM prediction WHERE {' AND '.join(where)} ORDER BY created_at DESC LIMIT ?",
                           tuple(params) + (limit,))
+        from .prediction_review import decode_prediction
+        out = []
         for r in rows:
+            r = decode_prediction(r)
             r["outcome"] = self.get_outcome(r["id"])
-        return rows
+            out.append(r)
+        return out
 
     @staticmethod
     def _decode_outcome(row: dict | None) -> dict | None:
@@ -1072,9 +1223,15 @@ class ResearchStore:
         if verification_status == "verified":
             validate_verified_provenance(provenance, pred)
         existing = self.get_outcome(prediction_id)
-        if existing and (existing["verification_status"] == "verified"
-                         or verification_status == "manual"):
+        if existing and verification_status == "manual":
             return existing
+        if existing and existing["verification_status"] == "verified":
+            # 同一结算输入重跑不重复计数；数据修订（指纹变化）才写新结果，
+            # 旧结果保留可回查，统计只数最新一条（v0.7.0-02）
+            old_fp = (existing.get("provenance") or {}).get("input_fingerprint")
+            new_fp = (provenance or {}).get("input_fingerprint")
+            if not new_fp or new_fp == old_fp:
+                return existing
         now = now_iso()
         oid = self._next_id("OUT", "outcome")
         row = dict(id=oid, prediction_id=prediction_id, settled_at=normalize_dt(settled_at, now),
@@ -1202,11 +1359,19 @@ class ResearchStore:
         if kind in ("prediction", "prediction_add"):
             if not p.get("symbol") or not p.get("direction") or not p.get("expiry"):
                 raise ValueError("record(prediction) 需要 symbol、direction、expiry")
+            # 通用 record 默认是模型推测，不自动算用户预测；声称用户明确
+            # 提交必须带用户原话 statement（v0.7.0-01）
+            origin = p.get("origin") or "model"
+            if origin == "user" and not str(p.get("statement") or "").strip():
+                raise ValueError("record(prediction) origin=user 需要 statement（用户原话），"
+                                 "否则按模型推测记录")
             return self.add_prediction(
                 p.get("thesis_id") or p.get("thesis"), symbol=p["symbol"], direction=p["direction"],
                 expiry=p["expiry"], target_low=p.get("target_low"), target_high=p.get("target_high"),
                 baseline_price=p.get("baseline_price"), baseline_at=p.get("baseline_at"),
-                interval=p.get("interval", "d"), settlement_rule=p.get("settlement_rule"))
+                interval=p.get("interval", "d"), settlement_rule=p.get("settlement_rule"),
+                statement=p.get("statement"), probability=p.get("probability"),
+                origin=origin, caliber=p.get("caliber"), topic=p.get("topic"))
         if kind in ("decision", "decision_add"):
             return self.add_decision(
                 choice=p.get("choice"), thesis_id=p.get("thesis_id") or p.get("thesis"),
@@ -1259,8 +1424,22 @@ class ResearchStore:
                     "to_id": p["to_id"], "relation": p["relation"], "note": p.get("note")}
         if kind in ("monitor", "subscribe"):
             return self.add_monitor(p)
+        if kind in ("question", "research_question"):
+            from .research_record import ResearchRecords
+            return ResearchRecords(self).freeze_question(
+                p.get("question") or p.get("text") or "", citations=p.get("citations"),
+                session_ref=p.get("session_ref"), symbol=p.get("symbol"),
+                topic=p.get("topic"), model=p.get("model"))
+        if kind in ("judgment", "judgement", "note_judgment"):
+            from .research_record import ResearchRecords
+            return ResearchRecords(self).save_judgment(
+                p.get("text") or p.get("choice") or "",
+                question_id=p.get("question_id"), question=p.get("question"),
+                author=p.get("author") or "user", symbol=p.get("symbol"),
+                topic=p.get("topic"), citations=p.get("citations"),
+                session_ref=p.get("session_ref"))
         raise ValueError(f"不支持的 record kind：{kind}；可用：observation/event/event_update/thesis/thesis_revise/"
-                         "evidence/prediction/decision/run/experiment/experiment_update/outcome/opportunity/link/monitor")
+                         "evidence/prediction/decision/run/experiment/experiment_update/outcome/opportunity/link/monitor/question/judgment")
 
     def query(self, text: str | None = None, *, kinds: list[str] | str | None = None,
               symbol: str | None = None, topic: str | None = None, status: str | None = None,
@@ -1272,6 +1451,15 @@ class ResearchStore:
         if brief:
             ctx = self.build_context(text, symbol=symbol, topic=topic, limit=limit)
             return {"mode": "brief", **ctx}
+        if kinds and "question" in kinds:
+            from .research_record import ResearchRecords
+            records = ResearchRecords(self).search_records(
+                text, symbol=symbol, topic=topic, start=start, end=end, limit=limit)
+            results = [{"kind": "question", "id": r["id"], "title": r["question"],
+                        "snippet": "；".join(j["text"] for j in r["judgments"])[:240]}
+                       for r in records]
+            return {"mode": "search", "query": text, "count": len(results),
+                    "results": results, "records": records}
         results = self.search(text, kinds=kinds, symbol=symbol, topic=topic, limit=max(limit * 3, limit) if (status or start or end) else limit)
         if status or start or end:
             start_n = normalize_dt(start) if start else None
@@ -1311,21 +1499,27 @@ class ResearchStore:
                     return str(val)
         return None
 
-    def stats(self) -> dict:
-        """可信统计只数已验证 outcome（每预测至多一条）；手填与旧记录单列待核对。
+    def stats(self, now: Any = None) -> dict:
+        """可解释统计（v0.7.0-03）：只数用户明确提交且已验证的预测。
 
-        settled/hit_rate/by_* 为兼容旧 UI 的字段名，口径已收紧为 verified；
-        manual_outcomes/legacy_unknown_outcomes/pending_review 明示未计入部分。
+        每条样本为什么纳入或跳过都可查：samples 逐条带原话/概率/冻结
+        分组与结算出处，分组带 prediction_ids 可回原证据；excluded 逐条
+        给未纳入类别与原因，missing_reasons 汇总。校准只对明确概率且
+        可判定的样本；样本不足只显示原始记录与局限，不生成肯定结论。
+        settled/hit_rate/by_* 为兼容旧 UI 的字段名，口径为上述可信样本；
+        手填/旧记录单列 pending_review。关闭统计只保留原始记录与结果。
         """
-        preds = self._rows(
-            "SELECT p.*, t.confidence AS thesis_confidence, t.topic AS thesis_topic "
-            "FROM prediction p LEFT JOIN thesis t ON t.id=p.thesis_id ORDER BY p.created_at")
+        from .prediction_review import (EXCLUDED_LABELS, assessment,
+                                        calibration, decode_prediction)
+        now_norm = normalize_dt(now) if now else None
+        preds = [decode_prediction(r) for r in self._rows(
+            "SELECT * FROM prediction ORDER BY created_at")]
         outcomes = self._rows("SELECT * FROM outcome ORDER BY settled_at, id")
         by_pred: dict[str, list[dict]] = {}
         for o in outcomes:
             o = self._decode_outcome(o)
             by_pred.setdefault(o["prediction_id"], []).append(o)
-        trusted, pending_review = [], []
+        samples, excluded, pending_review = [], [], []
         manual_n = legacy_n = 0
         for p in preds:
             rows = by_pred.get(p["id"], [])
@@ -1333,14 +1527,45 @@ class ResearchStore:
             legacy_n += sum(1 for o in rows if o["verification_status"] == "legacy_unknown")
             verified = [o for o in rows if o["verification_status"] == "verified"
                         and o.get("direction_hit") is not None]
-            if verified:
-                chosen = verified[-1]
-                trusted.append({**p, **{k: chosen.get(k) for k in
-                                        ("direction_hit", "change_pct", "max_adverse")},
-                                "outcome_id": chosen["id"],
-                                "settled_at": chosen.get("settled_at"),
-                                "outcome_price": chosen.get("price")})
+            if p.get("origin") == "user" and verified:
+                chosen = verified[-1]  # 数据修订后只数最新一条，旧结果保留回查
+                samples.append({
+                    "prediction_id": p["id"], "thesis_id": p.get("thesis_id"),
+                    "statement": p.get("statement"), "symbol": p.get("symbol"),
+                    "direction": p.get("direction"),
+                    "probability": p.get("probability"),
+                    "baseline_at": p.get("baseline_at"), "expiry": p.get("expiry"),
+                    "frozen_topic": p.get("frozen_topic"),
+                    "frozen_confidence": p.get("frozen_confidence"),
+                    "supersedes_id": p.get("supersedes_id"),
+                    "outcome_id": chosen["id"],
+                    "settled_at": chosen.get("settled_at"),
+                    "outcome_price": chosen.get("price"),
+                    "direction_hit": chosen.get("direction_hit"),
+                    "change_pct": chosen.get("change_pct"),
+                    "max_adverse": chosen.get("max_adverse"),
+                    "provenance": chosen.get("provenance"),
+                })
+                continue
+            if p.get("origin") != "user":
+                category = "not_user_submitted"
+            elif any(o["verification_status"] == "manual" for o in rows):
+                category = "manual_outcome"
             elif rows or p.get("status") == "settled":
+                category = "legacy_outcome"
+            elif now_norm and p.get("expiry") and str(p["expiry"]) <= now_norm:
+                category = "expired_unverified"
+            elif now_norm and p.get("expiry"):
+                category = "not_due"
+            else:
+                category = "unverified"
+            excluded.append({
+                "prediction_id": p["id"], "symbol": p.get("symbol"),
+                "direction": p.get("direction"), "expiry": p.get("expiry"),
+                "origin": p.get("origin"), "category": category,
+                "reason": EXCLUDED_LABELS[category],
+            })
+            if category in ("manual_outcome", "legacy_outcome"):
                 chosen = rows[-1] if rows else None
                 pending_review.append({
                     "prediction_id": p["id"], "symbol": p.get("symbol"),
@@ -1355,38 +1580,113 @@ class ResearchStore:
                                "预测已标 settled 但无 outcome 记录，状态无法判明"),
                     "direction_hit": chosen.get("direction_hit") if chosen else None,
                 })
-        total = len(preds)
-        hits = sum(1 for p in trusted if int(p["direction_hit"]) == 1)
+        hits = sum(1 for x in samples if int(x["direction_hit"]) == 1)
 
         def group(key_fn):
             out: dict = {}
-            for p in trusted:
-                k = key_fn(p)
-                g = out.setdefault(k, {"n": 0, "hits": 0})
-                g["n"] += 1; g["hits"] += int(p["direction_hit"] == 1)
+            for x in samples:
+                k = key_fn(x)
+                g = out.setdefault(k, {"n": 0, "hits": 0, "prediction_ids": []})
+                g["n"] += 1; g["hits"] += int(x["direction_hit"] == 1)
+                g["prediction_ids"].append(x["prediction_id"])
             for g in out.values():
                 g["hit_rate"] = (g["hits"] / g["n"]) if g["n"] else None
             return out
 
+        def mean_of(key):
+            vals = [float(x[key]) for x in samples if x.get(key) is not None]
+            return sum(vals) / len(vals) if vals else None
+
+        missing: dict[str, int] = {}
+        for e in excluded:
+            missing[e["category"]] = missing.get(e["category"], 0) + 1
         return {
-            "total_predictions": total,
-            "settled": len(trusted), "verified": len(trusted),
+            "total_predictions": len(preds),
+            "settled": len(samples), "verified": len(samples),
             "open": sum(1 for p in preds if p.get("status") == "open"),
-            "hits": hits, "hit_rate": (hits / len(trusted)) if trusted else None,
+            "hits": hits, "hit_rate": (hits / len(samples)) if samples else None,
+            "mean_change_pct": mean_of("change_pct"),
+            "mean_max_adverse": mean_of("max_adverse"),
+            "samples": samples,
+            "excluded": excluded, "excluded_count": len(excluded),
+            "missing_reasons": missing,
+            "calibration": calibration(samples),
+            "assessment": assessment(len(samples), hits, len(excluded)),
             "manual_outcomes": manual_n,
             "legacy_unknown_outcomes": legacy_n,
             "pending_review": pending_review,
             "pending_review_count": len(pending_review),
-            "by_symbol": group(lambda p: p.get("symbol") or "unknown"),
-            "by_direction": group(lambda p: p.get("direction") or "unknown"),
-            "by_topic": group(lambda p: p.get("thesis_topic") or "unassigned"),
-            "by_confidence": group(lambda p: (
-                "<50" if (p.get("thesis_confidence") is not None and p["thesis_confidence"] < 50) else
-                "50-69" if (p.get("thesis_confidence") is not None and p["thesis_confidence"] < 70) else
-                "70-84" if (p.get("thesis_confidence") is not None and p["thesis_confidence"] < 85) else
-                ">=85" if p.get("thesis_confidence") is not None else "unassigned")),
+            "by_symbol": group(lambda x: x.get("symbol") or "unknown"),
+            "by_direction": group(lambda x: x.get("direction") or "unknown"),
+            # 分组用提交时冻结快照，thesis 后续改判不串组；未冻结单列
+            "by_topic": group(lambda x: x.get("frozen_topic") or "unassigned"),
+            "by_confidence": group(lambda x: (
+                "<50" if (x.get("frozen_confidence") is not None and x["frozen_confidence"] < 50) else
+                "50-69" if (x.get("frozen_confidence") is not None and x["frozen_confidence"] < 70) else
+                "70-84" if (x.get("frozen_confidence") is not None and x["frozen_confidence"] < 85) else
+                ">=85" if x.get("frozen_confidence") is not None else "unassigned")),
             "recent_outcomes": self.list_outcomes(limit=20),
         }
+
+    # ---------------- v0.7.0 复盘建议（用户采纳才写入判断） ----------------
+    def add_review_suggestion(self, text: str, *, prediction_id: str | None = None,
+                              thesis_id: str | None = None) -> dict:
+        """记录一条复盘建议（proposed）。建议本身不写入用户判断、
+        不修改研究提示或历史结论，须用户采纳才生效。"""
+        if not str(text or "").strip():
+            raise ValueError("复盘建议需要 text")
+        if prediction_id and not self._one(
+                "SELECT id FROM prediction WHERE id=?", (prediction_id,)):
+            raise ValueError(f"prediction 不存在：{prediction_id}")
+        now = now_iso()
+        sid = self._next_id("SUG", "prediction_review_suggestion")
+        row = dict(id=sid, prediction_id=prediction_id, thesis_id=thesis_id,
+                   text=str(text).strip(), status="proposed", decision_id=None,
+                   created_at=now, decided_at=None)
+        self.conn.execute(
+            "INSERT INTO prediction_review_suggestion(id,prediction_id,thesis_id,text,"
+            "status,decision_id,created_at,decided_at) VALUES(:id,:prediction_id,"
+            ":thesis_id,:text,:status,:decision_id,:created_at,:decided_at)", row)
+        self.conn.commit()
+        return row
+
+    def list_review_suggestions(self, status: str | None = None,
+                                limit: int = 200) -> list[dict]:
+        if status:
+            return self._rows(
+                "SELECT * FROM prediction_review_suggestion WHERE status=? "
+                "ORDER BY created_at DESC LIMIT ?", (status, limit))
+        return self._rows(
+            "SELECT * FROM prediction_review_suggestion "
+            "ORDER BY created_at DESC LIMIT ?", (limit,))
+
+    def adopt_review_suggestion(self, suggestion_id: str, *, actor: str) -> dict:
+        """用户采纳复盘建议：写入一条用户判断（decision），原预测/结论不动。"""
+        if actor != "user":
+            raise ValueError("复盘建议只能由用户采纳（actor=user），模型不能替用户采纳")
+        sug = self._one("SELECT * FROM prediction_review_suggestion WHERE id=?",
+                        (suggestion_id,))
+        if not sug:
+            raise ValueError(f"复盘建议不存在：{suggestion_id}")
+        if sug["status"] != "proposed":
+            raise ValueError(f"复盘建议已处理（{sug['status']}），不重复采纳")
+        thesis_id = sug.get("thesis_id")
+        if not thesis_id and sug.get("prediction_id"):
+            pred = self._one("SELECT thesis_id FROM prediction WHERE id=?",
+                             (sug["prediction_id"],))
+            thesis_id = (pred or {}).get("thesis_id")
+        decision = self.add_decision(
+            choice=sug["text"], thesis_id=thesis_id, role="review",
+            stage="adopted_suggestion", actor="user",
+            reason=f"采纳复盘建议 {suggestion_id}")
+        now = now_iso()
+        self.conn.execute(
+            "UPDATE prediction_review_suggestion SET status='adopted', "
+            "decision_id=?, decided_at=? WHERE id=?",
+            (decision["id"], now, suggestion_id))
+        self.conn.commit()
+        return self._one("SELECT * FROM prediction_review_suggestion WHERE id=?",
+                         (suggestion_id,))
 
     # ---------------- 检索 ----------------
     def _fts(self, query: str, kinds: list[str] | None, limit: int) -> list[dict]:
@@ -1517,7 +1817,9 @@ class ResearchStore:
         theses = theses[:limit]
         decisions = []
         for t in theses:
-            preds = self._rows("SELECT * FROM prediction WHERE thesis_id=? ORDER BY created_at", (t["id"],))
+            from .prediction_review import decode_prediction
+            preds = [decode_prediction(r) for r in self._rows(
+                "SELECT * FROM prediction WHERE thesis_id=? ORDER BY created_at", (t["id"],))]
             for pr in preds:
                 pr["outcome"] = self.get_outcome(pr["id"])
             t["predictions"] = preds
@@ -1571,10 +1873,29 @@ class ResearchStore:
         return {
             "question": question, "symbol": symbol, "topic": topic,
             "summary": summary,
-            "guidance": "回答前请区分：继承 / 修订 / 推翻 / 新增；引用旧观点时标注 thesis ID；对反证与替代解释分别列出。",
+            "guidance": "引用旧记录时标注 ID 并区分用户原话、模型推断与原始事实；是否沿用旧判断由问题本身决定。",
+            "questions": self._context_questions(question, symbol, topic, limit),
             "theses": theses, "events": events, "observations": observations, "evidence": evidence,
             "conflicts": conflicts, "decisions": decisions,
         }
+
+    def _context_questions(self, question, symbol, topic, limit) -> list[dict]:
+        """0.4.8-05：新会话按需找回已保存问题记录（不带私有附件正文）。"""
+        try:
+            from .research_record import ResearchRecords
+            kw = ""
+            for term in _question_terms(question or ""):
+                if len(term) >= 3:
+                    kw = term
+                    break
+            hits = ResearchRecords(self).recall(
+                kw, symbol=symbol, topic=topic, limit=min(limit, 10))
+            if not hits and (symbol or topic):
+                hits = ResearchRecords(self).recall(
+                    "", symbol=symbol, topic=topic, limit=min(limit, 10))
+            return hits
+        except Exception:
+            return []
 
     # ---------------- 会话沉淀 ----------------
     def ingest_session(self, session_id: str, summary: str, *, ref_path: str | None = None,

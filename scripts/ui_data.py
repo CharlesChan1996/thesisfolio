@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from thesisfolio import datacatalog as cat  # noqa: E402
-from thesisfolio import datalake, paths, result_feedback  # noqa: E402
+from thesisfolio import datalake, market_chart, paths, result_feedback  # noqa: E402
 from thesisfolio.research_store import ResearchStore, normalize_dt, now_iso  # noqa: E402
 
 WATCHLIST_FILE = lambda: datalake.DATA_DIR / "watchlist.json"  # noqa: E731
@@ -333,15 +333,20 @@ def get_kline(symbol: str, interval: str = "d", limit: int = 120,
                 "feedback": feedback}
     entry = selected["entry"]
     used = selected["symbol"]
+    derived_from = None
+    if entry is None and interval in ("w", "m"):
+        alt = result_feedback.select_dataset(symbol, "d", exchange=exchange)
+        if alt["entry"] is not None:
+            selected, entry, used, derived_from = alt, alt["entry"], alt["symbol"], "d"
     df = None
     if entry is not None:
         try:
             d = datalake.query_bars(
-                symbol=used, interval=interval,
+                symbol=used, interval=derived_from or interval,
                 exchange=entry.get("exchange") or None,
                 market=entry.get("market") or None)
             if d is not None and len(d):
-                df = d.tail(limit)
+                df = d if derived_from else d.tail(limit)
         except Exception:
             df = None
     if df is None or not len(df):
@@ -350,17 +355,20 @@ def get_kline(symbol: str, interval: str = "d", limit: int = 120,
                 "vt_symbol": f"{used}.{selected['exchange']}"
                 if selected["exchange"] else used,
                 "bars": [], "note": "数据湖没有该标的K线，请导入数据",
+                "fetch_command": market_chart.fetch_command(used, interval),
                 "feedback": result_feedback.failure_feedback(
                     "数据湖没有该标的K线，请导入数据", symbol=used,
                     exchange=selected["exchange"], interval=interval)}
     bars = []
     for _, r in df.iterrows():
         bars.append({
-            "time": str(r["datetime"])[:16],
+            "time": str(r["datetime"])[:16], "date": str(r["datetime"])[:10],
             "open": float(r["open_price"]), "high": float(r["high_price"]),
             "low": float(r["low_price"]), "close": float(r["close_price"]),
             "volume": float(r.get("volume", 0.0) or 0.0),
         })
+    if derived_from:
+        bars = market_chart.aggregate_bars(bars, interval)[-limit:]
     # 反馈结构（0.4.3-05）：条数/首尾/缺口/真实来源/位置/口径/查表/切片，
     # 前端按此接线，不另算一份
     feedback = result_feedback.feedback_for_dataset(
@@ -370,7 +378,7 @@ def get_kline(symbol: str, interval: str = "d", limit: int = 120,
             "exchange": entry.get("exchange", ""),
             "market": entry.get("market", ""),
             "vt_symbol": f"{used}.{entry.get('exchange', '')}",
-            "bars": bars,
+            "bars": bars, "derived_from": derived_from,
             "source": str(df["source"].iloc[-1]) if "source" in df.columns and len(df) else "",
             "feedback": feedback}
 

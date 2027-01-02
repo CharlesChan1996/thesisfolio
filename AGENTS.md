@@ -22,21 +22,34 @@
 | 数据需求推断、覆盖检查、manifest | `thesisfolio/dataflow.py` |
 | 数据源降级顺序配置 | `config/data_sources.toml`（`datacatalog.load_source_order`） |
 | 数据集定义目录（`data/sources/<id>.toml`、公开源表候选导入） | `thesisfolio/dataset_catalog.py`（`configs/examples/sources/` 示例） |
+| 行情页核心（自选增删排序/品种搜索/周期聚合/事件锚点/区间引用） | `thesisfolio/market_chart.py`（`workbench_data.py watchlist/instruments/kline`、`/api/watchlist`、`/api/instruments`） |
+| 新闻两条路径/转载折叠/事件时间线/关注事件 | `thesisfolio/news_feed.py`（`workbench_data.py news-refresh/news-follow/news-unmerge`、`/api/news-refresh`、`/api/news-follow`） |
+| 个人来源（意图/定位原件/试取登记/复取漂移/权限） | `thesisfolio/personal_source.py`（`workbench_data.py source-op` stdin JSON、`/api/source`；草稿/快照/旧版本在数据根 `sources/_drafts|_snapshots|_history`） |
 | 六列目录/按类型样本/模型渐进读取/来源验证切换/可修订指标 | `thesisfolio/dataset_view.py`（运行结果 `sources/_runtime.json`；`quant_api.py datasets/dataset`） |
-| PanWatch 等第三方多市场 Provider | 暂缓；验证检查点后按计划作为 v0.4.10 候选评估，当前无默认 Provider |
+| 候选上游试取/四桶清单/单源停用/回放漂移 | `thesisfolio/upstream_trial.py`（`scripts/upstream_trial.py --list/--trial/--disable/--enable`）；评估与暂缓理由 `docs/upstream-candidates.md` |
+| PanWatch 等第三方多市场 Provider | 暂缓（v0.4.10 已评估，见 docs/upstream-candidates.md 重看条件），当前无默认 Provider |
 | 数据根目录（`THESISFOLIO_DATA_DIR`） | `thesisfolio/paths.py` |
+| 两序列对照（叠加/差值/归一化/缺口留空/导出） | `thesisfolio/series_compare.py`（`workbench_data.py compare`、`/api/compare`、`quant_api.py compare`；基差/期限结构/内外盘暂缓见实施计划 v0.6.1） |
+| 回测实验记录（预检中止/失败终止留记录/指纹） | `thesisfolio/backtest_run.py`（`run_backtest.py --record-experiment [--experiment-question]`；引擎仍 `thesisfolio/backtest.py`） |
 | 回测/配置读取 | `thesisfolio/config.py`、`thesisfolio/backtest.py` |
 | 数据导入、更新、`ensure` | `scripts/data_import.py` |
 | 回测入口、数据预检查、`--ensure-data` | `scripts/run_backtest.py` |
 | AI 查询数据入口（JSON/文本） | `scripts/quant_api.py` |
+| 持续追踪（问题关注/手动检查一次/统一历史截止/事实与观点分离，schema v5） | `thesisfolio/tracking.py`（`workbench_data.py tracking-op`、`/api/tracking`、`scripts/research.py tracking_*` 共用 `check_once`） |
+| 定时采集（计划任务/共用采集/补采缺口/暂停维护，schema v6） | `thesisfolio/tracking_schedule.py`（`python -m thesisfolio.tracking_schedule run-due` 后台入口；工作台 `schedule_*` action 与 CLI `tracking_schedule_*` 共用；只调度 `check_once`，不加载工作台/模型） |
+| 变化提醒（阈值/发布/更正/复查/去重静音/模型限额唤醒/反馈评估，schema v7） | `thesisfolio/tracking_alerts.py`（工作台研究抽屉“上次查看以来的变化”、`alerts_home` 等 action、CLI `tracking_alerts`/`tracking_rule_add`；自动分析默认关，草稿不能升级成决定） |
+| 历史案例对照（相似案例冻结/两条时间线/不可比不虚构收益/可复核摘要，schema v8） | `thesisfolio/history_review.py`（工作台研究抽屉“相似案例”、`history_*` action 与 CLI `history_start` 等共用；先冻结候选再展开后续） |
+| 研究记录（冻结引用/按问题组织/保存判断/隔离找回，schema v4） | `thesisfolio/research_record.py`（`workbench_data.py research-op` stdin JSON、`/api/research`；快照在 `research/raw/citations/`，判断走 decision+link） |
 | 研究信息分类/索引/事件/观点/证据/预测/实验/决策/统计/context + 通用原语 `record`/`query`/monitor | `thesisfolio/research_store.py`、`scripts/research.py`（`data/research.db` + `research/`） |
 | 预测到期确定性结算（无前视）+ 验证守卫（待核对/手填与旧记录不进可信统计） | `scripts/verify.py`、`thesisfolio/verification_guard.py` |
+| 自愿预测冻结/改判/可解释统计与校准/复盘建议采纳（schema v9） | `thesisfolio/prediction_review.py`（`research.py prediction_add/revise`、`stats`、`review_suggestion_*`；只数用户明确提交且已验证样本） |
 | pi 工具、面板、skills | `pi/thesisfolio/`（含 `workbench` 多 Tab 面板 + `research` 扩展 + skills） |
 | 工作台 UI 数据接口（today/watchlist/research/notes/news/review/data/kline/detail） | `scripts/ui_data.py` |
 | v0.4.1 内部试用宿主（Pi SDK 会话/SSE/确认框/安全） | `workbench/server.mjs`、`workbench/lib/pi-runtime.mjs`、`workbench/lib/session-snapshot.mjs` |
 | v0.4.1–v0.4.2 四屏前端（数据/新闻/行情/研究、全局输入、引用/返回、能力/设置抽屉） | `workbench/public/` |
 | 本地资料/四屏只读接口与验收样例 | `scripts/workbench_data.py`（materials/workspace/kline/seed-demo）、`fixtures/v0.4.1/`、`fixtures/v0.4.2/` |
-| 试用启动与离线验收 | `scripts/launch_workbench.py`、`启动研究工作台（试用）.cmd`、`workbench/acceptance.mjs`、`workbench/acceptance_v042.mjs`、`workbench/tests/` |
+| 默认入口/回退/升级备份/随包核对 | `thesisfolio/entry.py`、`config/entry.json`、`scripts/launch_default.py`、`thesisfolio/upgrade.py`（备份不打包密钥/恢复到新目录）、`scripts/upgrade_check.py`、`docs/maintenance.md`（上手/备份恢复/排障）、`scripts/check_bundle.py`、`启动量化工作台.cmd`（默认）/`启动旧版工作台（回退）.cmd` |
+| 工作台启动与离线验收 | `scripts/launch_workbench.py`、`workbench/acceptance.mjs`、`workbench/acceptance_v042.mjs`、`workbench/tests/` |
 | vn.py 只读 Parquet 适配器 | `vnpy_duckdb/` |
 | 示例策略与配置 | `strategies/`、`configs/examples/` |
 | 历史海龟配置（需自带主连数据） | `configs/backtests/legacy/` |
@@ -85,8 +98,8 @@ node --test workbench/tests/unit.test.mjs
 
 - `pi` 扩展是**薄封装**：通过 `scripts/quant_api.py` 的 JSON/文本入口调用 Python，不要在 TypeScript 里重复业务逻辑。
 - pi 包在 `pi/thesisfolio/`，安装包路径为 `pi-agent/packages/thesisfolio`；`pi/settings.template.json` 指向 `./packages/thesisfolio`。
-- 不 fork `pi-web`；旧版仍用 `pi-web/v1/claim-ui` 的 web card，`placement: "panel"`，直到 v0.4.9 正式切换默认入口。
-- v0.4.1–v0.4.2 内部试用工作台（`workbench/`）用 Pi SDK 驱动自建极简宿主：仅绑定 `127.0.0.1`，所有 `/api/*` 需本地令牌并校验 Host/Origin；前端不接触密钥；不新增任意命令执行/文件路径接口；危险工具需确认；同会话第二写入者只读；旧会话在副本打开、不修改原文件。旧启动脚本保持默认入口。
+- 不 fork `pi-web`；v0.4.9 起新工作台为默认入口（`启动量化工作台.cmd`→`scripts/launch_default.py` 按 `config/entry.json` 分发），旧版 pi-web 仅作回退排障（`启动旧版工作台（回退）.cmd` / `--set legacy`），停止给旧面板增加新功能。
+- v0.4.1–v0.4.2 内部试用工作台（`workbench/`）用 Pi SDK 驱动自建极简宿主：仅绑定 `127.0.0.1`，所有 `/api/*` 需本地令牌并校验 Host/Origin；前端不接触密钥；不新增任意命令执行/文件路径接口；危险工具需确认；同会话第二写入者只读；旧会话在副本打开、不修改原文件。v0.4.9 起为默认入口；重复启动定位已有实例，停止脚本新旧一并停。
 - v0.4.2 四屏严格对齐 Stitch 原型（统一外框/四 Tab/860px 全局输入/离线背景与字体回退，不引入 CDN）；数据/新闻/行情/研究只读本地数据；当前对象引用按页自动带入但移除后不自动补回；草稿/引用按 Pi 会话键保存在本机浏览器，刷新不串问题；未接通操作只提示不显示成功。
 - 改完数据/回测逻辑后，同时更新 `docs/data.md` 和对应测试。
 

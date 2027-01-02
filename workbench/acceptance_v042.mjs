@@ -202,7 +202,7 @@ try {
     await page.eval(`document.getElementById('drawer-close').click(); const s=document.getElementById('catalog-search'); s.value=''; s.dispatchEvent(new Event('input',{bubbles:true}));`);
     await page.eval(`document.getElementById('add-source-btn').click()`);
     const addSourceText = await page.eval(`document.getElementById('drawer-body').innerText`);
-    check('未接通操作如实说明（添加来源 v0.4.7）', addSourceText.includes('v0.4.7') && !addSourceText.includes('已添加'), addSourceText.slice(0, 60));
+    check('添加来源抽屉（0.4.7：三种意图+未上线自动采集说明，未试取不报已保存）', addSourceText.includes('仅本次使用') && addSourceText.includes('每周帮我看') && addSourceText.includes('未上线自动采集') && !addSourceText.includes('已保存为来源'), addSourceText.slice(0, 60));
     await page.eval(`document.getElementById('drawer-close').click()`);
     await page.screenshot(path.join(tmp, '02-data.png'));
 

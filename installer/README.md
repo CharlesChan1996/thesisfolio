@@ -11,9 +11,9 @@ thesisfolio/  (= dist-src 内容)
 │                + markitdown mcp pandas numpy plotly psutil
 ├── runtime/     便携 Node 26 + pi-web 0.23.0
 ├── pi-agent/    PI_CODING_AGENT_DIR：settings.json / mcp.json / packages（thesisfolio, pi-ask-user, pi-web-access）
-├── thesisfolio/ strategies/ configs/ reference/ scripts/ config/ .vntrader/
+├── thesisfolio/ strategies/ configs/ reference/ scripts/ config/ workbench/ .vntrader/
 ├── certs/       自签名证书公钥
-└── *.cmd        首次运行向导 / 数据导入向导 / 启动量化工作台 / 停止量化工作台 / 更新数据 / 运行回测 / 环境自检 / 信任证书
+└── *.cmd        启动量化工作台（唯一日常入口）/ 启动旧版工作台（回退）/ 停止量化工作台 / 首次运行向导 / 数据导入向导 / 更新数据 / 运行回测 / 环境自检 / 信任证书
 ```
 
 ## 构建步骤（Windows）
@@ -29,7 +29,7 @@ thesisfolio/  (= dist-src 内容)
    ```bat
    signtool sign /fd sha256 /td sha256 /tr http://timestamp.digicert.com ^
      /f certs\thesisfolio-CodeSign.pfx /p <password> ^
-     installer\output\thesisfolio-Setup-0.4.0-x64.exe
+     installer\output\thesisfolio-Setup-0.4.9-x64.exe
    ```
    > 私钥 `*.pfx` 不入库；官方构建的证书公钥在 `certs/thesisfolio-CodeSign.cer`，用户可通过首次运行向导或 `信任证书.cmd` 导入信任。
 4. 发布：`scripts/release.ps1`（本地打包→签名→SHA256→`gh release create`）。
@@ -38,3 +38,5 @@ thesisfolio/  (= dist-src 内容)
 
 - 安装包**不包含行情数据**（数据由用户用 `数据导入向导.cmd` 通过 AKShare 下载，存为 Parquet 到 `data/bars/`）。
 - Inno Setup 语言为英文（未打包中文 isl）；应用内快捷方式名称为中文。
+
+- v0.4.9 起桌面只留一个日常入口（thesisfolio 工作台）；旧版回退、停止、回测只在开始菜单。`release.ps1` 打包前跑 `scripts/check_bundle.py --mode installer` 核对随包内容（含 `workbench/`），缺件不打包；升级不删 `data/`（`uninsneveruninstall`），凭据与会话不进安装包。

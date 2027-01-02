@@ -214,7 +214,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--raw-path", default=None)
     p.add_argument("--published-at", default=None)
 
-    p = sub.add_parser("prediction_add", help="添加可结算预测（thesis 可选）")
+    p = sub.add_parser("prediction_add", help="冻结一条可检验判断（thesis 可选；默认用户明确提交，模型推测加 --origin model）")
     p.add_argument("--thesis", default=None)
     p.add_argument("--symbol", required=True)
     p.add_argument("--direction", required=True, choices=DIRECTIONS)
@@ -224,6 +224,24 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--baseline-price", type=float, default=None)
     p.add_argument("--baseline-at", default=None)
     p.add_argument("--interval", default="d")
+    p.add_argument("--settlement-rule", default=None)
+    p.add_argument("--statement", default=None, help="判断原话（冻结保存）")
+    p.add_argument("--probability", type=float, default=None, help="方向事件明确概率 0-1（校准用）")
+    p.add_argument("--origin", default="user", choices=["user", "model"],
+                   help="user=用户明确提交（进可信统计）；model=模型推测（只留痕）")
+    p.add_argument("--caliber", default=None, help="冻结价格口径 JSON，如 {\"adjust\":\"qfq\"}")
+    p.add_argument("--topic", default=None, help="冻结分组主题（默认取 thesis 当时主题）")
+
+    p = sub.add_parser("prediction_revise", help="改判新建预测记录（旧判断保留、分组不串组）")
+    p.add_argument("--id", required=True)
+    p.add_argument("--direction", default=None, choices=DIRECTIONS)
+    p.add_argument("--expiry", default=None)
+    p.add_argument("--statement", default=None)
+    p.add_argument("--probability", type=float, default=None)
+    p.add_argument("--baseline-at", default=None)
+    p.add_argument("--baseline-price", type=float, default=None)
+    p.add_argument("--target-low", type=float, default=None)
+    p.add_argument("--target-high", type=float, default=None)
     p.add_argument("--settlement-rule", default=None)
 
     p = sub.add_parser("prediction_list", help="列出预测及 outcome")
@@ -304,7 +322,20 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("opportunity_list", help="列出 opportunity")
     p.add_argument("--status", default=None)
 
-    p = sub.add_parser("stats", help="原始统计：命中率、样本量、按标的/主题/信心分组")
+    p = sub.add_parser("stats", help="可解释统计：只数用户明确提交且已验证的预测，含校准/缺失原因/逐条证据")
+    p.add_argument("--now", default=None, help="判未到期/到期未验证的时点")
+
+    p = sub.add_parser("review_suggestion_add", help="记录复盘建议（proposed，用户采纳才写入判断）")
+    p.add_argument("--text", required=True)
+    p.add_argument("--prediction", default=None)
+    p.add_argument("--thesis", default=None)
+
+    p = sub.add_parser("review_suggestion_list", help="列出复盘建议")
+    p.add_argument("--status", default=None)
+
+    p = sub.add_parser("review_suggestion_adopt", help="用户采纳复盘建议（写入用户判断）")
+    p.add_argument("--id", required=True)
+    p.add_argument("--actor", default="user")
 
     p = sub.add_parser("record", help="通用写入原语：record(kind, payload)")
     p.add_argument("--kind", required=True, help="observation/event/event_update/thesis/thesis_revise/evidence/prediction/decision/run/experiment/experiment_update/outcome/opportunity/link/monitor")
@@ -350,6 +381,150 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("export", help="单向导出观点 Markdown 到 research/exports/")
     p.add_argument("--thesis", default=None)
 
+    p = sub.add_parser("question_freeze", help="冻结一次提问及实际使用的引用（0.4.8）")
+    p.add_argument("--question", required=True)
+    p.add_argument("--symbol", default=None)
+    p.add_argument("--topic", default=None)
+    p.add_argument("--session-ref", default=None)
+    p.add_argument("--citations-json", default="[]", help="引用 JSON 数组")
+    p = sub.add_parser("question_complete", help="按完成状态收尾问题（空/取消/失败不产生结论）")
+    p.add_argument("--id", required=True)
+    p.add_argument("--answer", default="")
+    p.add_argument("--status", default="completed",
+                   choices=("completed", "failed", "cancelled", "empty"))
+    p.add_argument("--model", default=None)
+    p = sub.add_parser("judgment_save", help="记下这句话：保存判断（追加版本，不必填表）")
+    p.add_argument("--text", required=True)
+    p.add_argument("--question-id", default=None)
+    p.add_argument("--question", default=None)
+    p.add_argument("--symbol", default=None)
+    p.add_argument("--topic", default=None)
+    p = sub.add_parser("records_search", help="按关键词/品种/主题/日期查找研究记录")
+    p.add_argument("--keyword", default="")
+    p.add_argument("--symbol", default=None)
+    p.add_argument("--topic", default=None)
+    p.add_argument("--start", default=None)
+    p.add_argument("--end", default=None)
+    p.add_argument("--limit", type=int, default=50)
+    p = sub.add_parser("record_open", help="打开一条研究记录（原话/原件/价格区间）")
+    p.add_argument("--id", required=True)
+    p = sub.add_parser("record_export", help="导出研究记录 Markdown（无需原模型）")
+    p.add_argument("--id", required=True)
+    p = sub.add_parser("tracking_create", help="把关注落在问题上（0.5.0）")
+    p.add_argument("--question", required=True)
+    p.add_argument("--origin-kind", default="open",
+                   choices=("open", "news", "market", "conversation", "record"))
+    p.add_argument("--origin-ref", default="")
+    p.add_argument("--symbols", default="", help="逗号分隔关联标的")
+    p.add_argument("--sources", default="", help="逗号分隔来源 key")
+    sub.add_parser("tracking_list", help="列出持续追踪（0.5.0）")
+    p = sub.add_parser("tracking_show", help="查看追踪（可 --as-of 历史截止回放）")
+    p.add_argument("--id", required=True)
+    p.add_argument("--as-of", default=None)
+    p = sub.add_parser("tracking_check", help="手动检查一次，只处理实际增量（与工作台共用入口）")
+    p.add_argument("--id", required=True)
+    p.add_argument("--items-file", default=None,
+                   help="手动导入材料 JSON（{来源key: [材料...]}）；缺省按来源取数")
+    p = sub.add_parser("tracking_pause", help="暂停追踪（保留历史）")
+    p.add_argument("--id", required=True)
+    p = sub.add_parser("tracking_resume", help="恢复追踪")
+    p.add_argument("--id", required=True)
+    p = sub.add_parser("tracking_end", help="结束追踪（保留历史）")
+    p.add_argument("--id", required=True)
+    p = sub.add_parser("tracking_stance", help="追加维持/改判表态（也可不表态）")
+    p.add_argument("--id", required=True)
+    p.add_argument("--stance", required=True, choices=("maintain", "change"))
+    p.add_argument("--reason", default="")
+    p = sub.add_parser("tracking_legacy", help="旧监控原设置（明确启用前不变成后台任务）")
+    p.add_argument("--enable", default=None, help="明确确认后转成手动追踪的旧监控 ID")
+    p = sub.add_parser("tracking_schedule_set", help="设置定时计划（0.5.1，须 --confirm 明确确认长期更新）")
+    p.add_argument("--id", required=True)
+    p.add_argument("--frequency", required=True, choices=("manual", "daily", "weekly"))
+    p.add_argument("--time", default="09:00", dest="time_of_day")
+    p.add_argument("--weekday", type=int, default=0, help="0=周一..6=周日（weekly）")
+    p.add_argument("--timezone", default="Asia/Shanghai")
+    p.add_argument("--confirm", action="store_true")
+    sub.add_parser("tracking_schedule_list", help="列出定时计划（对象/来源/频率/时区/上次成功/下次运行/缺口）")
+    for _name, _help in (("tracking_schedule_pause", "暂停单项定时检查（仍可立即检查）"),
+                         ("tracking_schedule_resume", "恢复单项定时检查"),
+                         ("tracking_schedule_remove", "移除定时计划，恢复手动")):
+        p = sub.add_parser(_name, help=_help)
+        p.add_argument("--id", required=True)
+    sub.add_parser("tracking_pause_all", help="暂停全部定时检查")
+    sub.add_parser("tracking_resume_all", help="恢复全部定时检查")
+    p = sub.add_parser("tracking_run_due", help="跑到期定时采集（共用一源只取一次；后台入口同款）")
+    p.add_argument("--items-file", default=None, help="手动导入材料 JSON（{来源key: [材料...]}）")
+    p.add_argument("--at", default="")
+    p = sub.add_parser("tracking_source_disable", help="停用来源并标出受影响跟踪项（保留旧资料）")
+    p.add_argument("--source", required=True)
+    p.add_argument("--reason", default="")
+    p = sub.add_parser("tracking_source_enable", help="恢复来源")
+    p.add_argument("--source", required=True)
+    p = sub.add_parser("tracking_maintenance", help="升级/改数据目录重注册已启用计划，或卸载移除本应用任务")
+    p.add_argument("--action", required=True, choices=("upgrade", "data_dir_change", "uninstall"))
+    p.add_argument("--data-dir", default=None)
+    sub.add_parser("tracking_alerts", help="研究页变化提醒：最相关一条在前，其余按问题（0.5.2，打开不标已读）")
+    p = sub.add_parser("tracking_rule_add", help="用户指定阈值/发布/更正/复查时间规则（0.5.2）")
+    p.add_argument("--id", required=True)
+    p.add_argument("--kind", required=True,
+                   choices=("threshold", "release", "correction", "review_time"))
+    p.add_argument("--indicator", default="")
+    p.add_argument("--operator", default="", choices=("", "<", "<=", ">", ">=", "=="))
+    p.add_argument("--threshold", type=float, default=None)
+    p.add_argument("--unit", default="")
+    p.add_argument("--source", default="")
+    p.add_argument("--review-at", default="")
+    p = sub.add_parser("tracking_alert_read", help="提醒已读（逐问题独立）")
+    p.add_argument("--alert-id", required=True)
+    p = sub.add_parser("tracking_alert_feedback", help="提醒反馈：useful/false_positive/missed/duplicate")
+    p.add_argument("--alert-id", required=True)
+    p.add_argument("--label", required=True,
+                   choices=("useful", "false_positive", "missed", "duplicate"))
+    p = sub.add_parser("tracking_alert_evaluate", help="关注+时间排序 vs 模型选择评估（0.5.2-04）")
+    p.add_argument("--id", required=True)
+    p = sub.add_parser("tracking_alert_settings", help="模型/自动分析开关与限额（默认关自动分析）")
+    p.add_argument("--id", required=True)
+    p.add_argument("--model", choices=("on", "off"), default=None)
+    p.add_argument("--auto", choices=("on", "off"), default=None)
+    p = sub.add_parser("history_start", help="按问题找相似案例并冻结候选（0.6.0，先冻结再展开后续）")
+    p.add_argument("--question", required=True)
+    p.add_argument("--keywords", default="", help="空格分隔")
+    p.add_argument("--symbols", default="")
+    p.add_argument("--topics", default="")
+    p.add_argument("--comparison-at", default="")
+    p.add_argument("--tracking-id", default=None)
+    p.add_argument("--counterexample", action="store_true")
+    for _name, _help in (("history_detail", "看冻结的当时时间线（不含后续）"),
+                         ("history_reveal", "主动展开后续走势/修订/结果")):
+        p = sub.add_parser(_name, help=_help)
+        p.add_argument("--id", required=True)
+    p = sub.add_parser("history_exclude", help="排除/恢复候选案例")
+    p.add_argument("--id", required=True)
+    p.add_argument("--candidate-id", required=True)
+    p.add_argument("--restore", action="store_true")
+    p = sub.add_parser("history_add", help="补充候选案例（展开后续前）")
+    p.add_argument("--id", required=True)
+    p.add_argument("--case-type", required=True,
+                   choices=("tracking", "question", "thesis", "event"))
+    p.add_argument("--case-id", required=True)
+    p.add_argument("--note", default="")
+    p = sub.add_parser("history_search", help="换关键词/找反例补充候选（展开后续前）")
+    p.add_argument("--id", required=True)
+    p.add_argument("--keywords", default="")
+    p.add_argument("--counterexample", action="store_true")
+    p = sub.add_parser("history_summary", help="保存可复核主题摘要（新版本，旧版保留）")
+    p.add_argument("--id", required=True)
+    p.add_argument("--text", required=True)
+    p.add_argument("--author", default="user", choices=("user", "model"))
+    p.add_argument("--model", default="")
+    p.add_argument("--topic", default="")
+    p.add_argument("--applicability", default="")
+    p.add_argument("--dimensions", default="")
+    p = sub.add_parser("history_export", help="导出对照 Markdown/表格（带出处/数据日期/缺口）")
+    p.add_argument("--id", required=True)
+    p.add_argument("--format", default="markdown",
+                   choices=("markdown", "table"))
+    p.add_argument("--reveal", action="store_true")
     p = sub.add_parser("backup", help="备份 research.db")
     p.add_argument("--out", required=True)
     return ap
@@ -454,8 +629,19 @@ def main(argv: list[str] | None = None) -> int:
                 args.thesis, symbol=args.symbol, direction=args.direction, expiry=args.expiry,
                 target_low=args.target_low, target_high=args.target_high,
                 baseline_price=args.baseline_price, baseline_at=args.baseline_at,
-                interval=args.interval, settlement_rule=args.settlement_rule)
+                interval=args.interval, settlement_rule=args.settlement_rule,
+                statement=args.statement, probability=args.probability,
+                origin=args.origin,
+                caliber=_json_arg(args.caliber) if args.caliber else None,
+                topic=args.topic)
             _out({"ok": True, "prediction": pred})
+        elif cmd == "prediction_revise":
+            changes = {k: getattr(args, k) for k in
+                       ("direction", "expiry", "statement", "probability",
+                        "baseline_at", "baseline_price", "target_low",
+                        "target_high", "settlement_rule")
+                       if getattr(args, k, None) is not None}
+            _out({"ok": True, "prediction": store.revise_prediction(args.id, **changes)})
         elif cmd == "prediction_list":
             _out({"ok": True, "predictions": store.list_predictions(status=args.status, thesis_id=args.thesis)})
         elif cmd == "experiment_create":
@@ -516,7 +702,15 @@ def main(argv: list[str] | None = None) -> int:
         elif cmd == "opportunity_list":
             _out({"ok": True, "opportunities": store.list_opportunities(status=args.status)})
         elif cmd == "stats":
-            _out({"ok": True, "stats": store.stats()})
+            _out({"ok": True, "stats": store.stats(now=args.now)})
+        elif cmd == "review_suggestion_add":
+            _out({"ok": True, "suggestion": store.add_review_suggestion(
+                args.text, prediction_id=args.prediction, thesis_id=args.thesis)})
+        elif cmd == "review_suggestion_list":
+            _out({"ok": True, "suggestions": store.list_review_suggestions(status=args.status)})
+        elif cmd == "review_suggestion_adopt":
+            _out({"ok": True, "suggestion": store.adopt_review_suggestion(
+                args.id, actor=args.actor)})
         elif cmd == "record":
             payload = None
             if args.payload_file:
@@ -551,6 +745,178 @@ def main(argv: list[str] | None = None) -> int:
         elif cmd == "export":
             paths_out = store.export_markdown(args.thesis)
             _out({"ok": True, "files": paths_out})
+        elif cmd in ("question_freeze", "question_complete", "judgment_save",
+                     "records_search", "record_open", "record_export"):
+            from thesisfolio.research_record import ResearchRecords
+            rec = ResearchRecords(store)
+            if cmd == "question_freeze":
+                _out({"ok": True, "question": rec.freeze_question(
+                    args.question, citations=_json_arg(args.citations_json, []),
+                    session_ref=args.session_ref, symbol=args.symbol, topic=args.topic)})
+            elif cmd == "question_complete":
+                _out({"ok": True, "question": rec.complete_question(
+                    args.id, answer=args.answer, status=args.status, model=args.model)})
+            elif cmd == "judgment_save":
+                _out({"ok": True, "judgment": rec.save_judgment(
+                    args.text, question_id=args.question_id, question=args.question,
+                    symbol=args.symbol, topic=args.topic)})
+            elif cmd == "records_search":
+                _out({"ok": True, "records": rec.search_records(
+                    args.keyword, symbol=args.symbol, topic=args.topic,
+                    start=args.start, end=args.end, limit=args.limit)})
+            elif cmd == "record_open":
+                _out({"ok": True, "record": rec.open_record(args.id)})
+            else:
+                _out({"ok": True, **rec.export_record(args.id)})
+        elif cmd.startswith("tracking_"):
+            from thesisfolio.tracking import ContinuousResearch
+            cr = ContinuousResearch(store)
+            if cmd == "tracking_create":
+                _out({"ok": True, "tracking": cr.create_tracking(
+                    args.question, origin_kind=args.origin_kind,
+                    origin_ref=args.origin_ref,
+                    objects=[x for x in args.symbols.split(",") if x],
+                    sources=[x for x in args.sources.split(",") if x])})
+            elif cmd == "tracking_list":
+                _out({"ok": True, "trackings": cr.list_trackings()})
+            elif cmd == "tracking_show":
+                _out({"ok": True, "tracking": cr.get_tracking(
+                    args.id, as_of=args.as_of)})
+            elif cmd == "tracking_check":
+                if args.items_file:
+                    items = json.loads(Path(args.items_file).read_text(
+                        encoding="utf-8"))
+                    fetchers = {k: (lambda v=v: list(v or []))
+                                for k, v in items.items()}
+                else:
+                    from thesisfolio import news_feed as nf
+                    defaults = nf.default_fetchers(now_iso())
+                    fetchers = {}
+                    for src in cr.get_tracking(args.id)["sources"]:
+                        key = src["key"]
+                        fetchers[key] = defaults.get(key) or (
+                            lambda k=key: (_ for _ in ()).throw(ValueError(
+                                f"来源 {k} 尚未接通自动取数，请用 --items-file 手动导入")))
+                _out({"ok": True, "check": cr.check_once(args.id, fetchers)})
+            elif cmd in ("tracking_pause", "tracking_resume", "tracking_end"):
+                _out({"ok": True, "tracking": getattr(
+                    cr, cmd.split("_", 1)[1])(args.id)})
+            elif cmd.startswith("tracking_schedule_") or cmd in (
+                    "tracking_pause_all", "tracking_resume_all",
+                    "tracking_run_due", "tracking_source_disable",
+                    "tracking_source_enable", "tracking_maintenance"):
+                from thesisfolio import paths as _paths
+                from thesisfolio.tracking_schedule import ScheduledTracking
+                st = ScheduledTracking(store, data_dir=_paths.data_root())
+                if cmd == "tracking_schedule_set":
+                    _out({"ok": True, "schedule": st.set_schedule(
+                        args.id, args.frequency, time_of_day=args.time_of_day,
+                        weekday=args.weekday, timezone=args.timezone,
+                        confirm=args.confirm)})
+                elif cmd == "tracking_schedule_list":
+                    _out({"ok": True, "schedules": st.list_schedules()})
+                elif cmd == "tracking_schedule_pause":
+                    _out({"ok": True, "schedule": st.pause_schedule(args.id)})
+                elif cmd == "tracking_schedule_resume":
+                    _out({"ok": True, "schedule": st.resume_schedule(args.id)})
+                elif cmd == "tracking_schedule_remove":
+                    _out({"ok": True, "schedule": st.remove_schedule(args.id)})
+                elif cmd == "tracking_pause_all":
+                    _out({"ok": True, **st.pause_all()})
+                elif cmd == "tracking_resume_all":
+                    _out({"ok": True, **st.resume_all()})
+                elif cmd == "tracking_run_due":
+                    if args.items_file:
+                        items = json.loads(Path(args.items_file).read_text(
+                            encoding="utf-8"))
+                        fetchers = {k: (lambda v=v: list(v or []))
+                                    for k, v in items.items()}
+                    else:
+                        from thesisfolio.tracking_schedule import _default_fetchers
+                        keys = sorted({s["key"] for v in st.list_schedules()
+                                       for s in v["sources"]})
+                        fetchers = _default_fetchers(now_iso(), keys)
+                    _out({"ok": True, "collection": st.run_due(
+                        fetchers, at=args.at)})
+                elif cmd == "tracking_source_disable":
+                    _out({"ok": True, **st.disable_source(
+                        args.source, reason=args.reason)})
+                elif cmd == "tracking_source_enable":
+                    _out({"ok": True, **st.enable_source(args.source)})
+                else:
+                    _out({"ok": True, **st.maintenance(
+                        args.action, data_dir=args.data_dir)})
+            elif cmd.startswith("tracking_alert") or cmd == "tracking_rule_add":
+                from thesisfolio.tracking_alerts import TrackingAlerts
+                al = TrackingAlerts(store)
+                if cmd == "tracking_alerts":
+                    _out({"ok": True, **al.research_home()})
+                elif cmd == "tracking_rule_add":
+                    _out({"ok": True, "rule": al.add_rule(
+                        args.id, args.kind, indicator=args.indicator,
+                        operator=args.operator, threshold=args.threshold,
+                        unit=args.unit, source_key=args.source,
+                        review_at=args.review_at)})
+                elif cmd == "tracking_alert_read":
+                    _out({"ok": True, "alert": al.mark_read(args.alert_id)})
+                elif cmd == "tracking_alert_feedback":
+                    _out({"ok": True, "feedback": al.record_feedback(
+                        args.alert_id, args.label)})
+                elif cmd == "tracking_alert_evaluate":
+                    _out({"ok": True, "evaluation": al.evaluate(args.id)})
+                else:
+                    _out({"ok": True, "settings": al.set_settings(
+                        args.id,
+                        model_enabled=(None if args.model is None
+                                       else args.model == "on"),
+                        auto_analysis_enabled=(None if args.auto is None
+                                               else args.auto == "on"))})
+            elif cmd == "tracking_stance":
+                _out({"ok": True, "judgment": cr.record_stance(
+                    args.id, args.stance, reason=args.reason)})
+            else:  # tracking_legacy
+                if args.enable:
+                    _out({"ok": True, "tracking": cr.enable_legacy_monitor(
+                        args.enable, confirm=True)})
+                else:
+                    _out({"ok": True,
+                          "legacy_monitors": cr.list_legacy_monitors()})
+        elif cmd.startswith("history_"):
+            from thesisfolio.history_review import HistoryReview
+            hr = HistoryReview(store)
+            split = lambda v: [x for x in str(v or "").split() if x]
+            if cmd == "history_start":
+                _out({"ok": True, "review": hr.start(
+                    args.question, comparison_at=args.comparison_at,
+                    keywords=split(args.keywords),
+                    symbols=split(args.symbols), topics=split(args.topics),
+                    tracking_id=args.tracking_id,
+                    counterexample=args.counterexample)})
+            elif cmd == "history_detail":
+                _out({"ok": True, "review": hr.get_review(args.id)})
+            elif cmd == "history_reveal":
+                _out({"ok": True, "review": hr.get_review(
+                    args.id, reveal=True)})
+            elif cmd == "history_exclude":
+                _out({"ok": True, "candidate": hr.exclude_candidate(
+                    args.id, args.candidate_id,
+                    excluded=not args.restore)})
+            elif cmd == "history_add":
+                _out({"ok": True, "candidate": hr.add_candidate(
+                    args.id, args.case_type, args.case_id, note=args.note)})
+            elif cmd == "history_search":
+                _out({"ok": True, "candidates": hr.search_candidates(
+                    args.id, keywords=split(args.keywords),
+                    counterexample=args.counterexample)})
+            elif cmd == "history_summary":
+                _out({"ok": True, "summary": hr.save_summary(
+                    args.id, args.text, author=args.author,
+                    model=args.model, topic=args.topic,
+                    applicability=args.applicability,
+                    dimensions=split(args.dimensions))})
+            else:
+                _out({"ok": True, **hr.export_review(
+                    args.id, fmt=args.format, reveal=args.reveal)})
         elif cmd == "backup":
             _out({"ok": True, "path": store.backup(args.out)})
         else:

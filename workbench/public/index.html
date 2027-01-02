@@ -41,7 +41,7 @@
       <div class="catalog-head">
         <div>
           <h1>数据目录</h1>
-          <p class="screen-sub">本地数据湖与研究资料只读目录；来源添加与个人来源在 v0.4.7 接入。</p>
+          <p class="screen-sub">本地数据湖、研究资料与我的个人来源；给网址、截图或文件即可添加来源。</p>
         </div>
         <button id="add-source-btn" class="outline-btn" type="button">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -90,8 +90,9 @@
           </label>
           <div class="segmented" role="group" aria-label="新闻筛选">
             <button type="button" class="seg-btn active" data-news-filter="all">全部</button>
-            <button type="button" class="seg-btn" data-news-filter="watch" title="按当前自选标的筛选；持续跟踪在 v0.4.6 接入">关注</button>
+            <button type="button" class="seg-btn" data-news-filter="watch" title="只显示已关注事件的材料">关注</button>
           </div>
+          <button type="button" class="outline-btn" id="news-refresh-btn" title="手动刷新财联社快讯与 EIA 订阅（候选来源，未验证）">手动刷新</button>
         </div>
         <div id="news-list" class="news-list"></div>
       </section>
@@ -106,7 +107,7 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.4-3.4"/></svg>
             <input id="watchlist-search" type="search" placeholder="搜索品种或代码" aria-label="搜索品种、合约或股票代码" autocomplete="off">
           </label>
-          <button id="add-watch-btn" class="square-btn" type="button" aria-label="添加自选品种" title="添加自选在 v0.4.5 完善；当前只读已有自选">
+          <button id="add-watch-btn" class="square-btn" type="button" aria-label="添加自选品种" title="按代码或中文名添加自选">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
           </button>
         </div>
@@ -117,9 +118,9 @@
         <div class="chart-toolbar">
           <div id="market-periods" class="periods" role="tablist" aria-label="K 线周期"></div>
           <div class="chart-tools">
-            <button id="chart-tool-overlay" class="text-btn" type="button" title="叠加比较在 v0.4.4+ 接入">叠加比较</button>
-            <button id="chart-tool-indicator" class="text-btn" type="button" title="指标在 v0.4.5 接入">指标</button>
-            <button id="chart-tool-derived" class="text-btn" type="button" title="衍生分析在 v0.6.1 接入">衍生分析</button>
+            <button id="chart-tool-overlay" class="text-btn" type="button" title="叠加另一条本地序列对照（差值/归一化，缺口留空）">叠加比较</button>
+            <button id="chart-tool-indicator" class="text-btn" type="button" title="均线指标开关">指标</button>
+            <button id="chart-tool-derived" class="text-btn" type="button" title="可复算的差值/归一化；基差/期限结构/内外盘暂缓说明">衍生分析</button>
             <span id="chart-source-label" class="source-label"></span>
           </div>
         </div>
@@ -138,6 +139,7 @@
             <span id="thread-meta" class="muted small"></span>
           </div>
           <div class="thread-actions">
+            <button id="save-judgment-btn" class="text-btn" type="button">记下这句话</button>
             <button id="back-to-overview-btn" class="text-btn" type="button">返回概览</button>
           </div>
         </div>
@@ -162,7 +164,16 @@
       <button id="new-question-btn" class="pill-btn" type="button">＋ 新问题</button>
     </div>
     <div id="session-list" class="session-list"></div>
-    <div class="drawer-section-head"><span class="muted small">本地研究记录</span></div>
+    <div class="drawer-section-head"><span class="muted small">本地研究记录（按问题）</span></div>
+    <div class="record-search">
+      <input id="record-search" type="search" placeholder="关键词" aria-label="按关键词查找研究记录">
+      <input id="record-symbol" type="text" placeholder="品种" aria-label="按品种查找">
+      <input id="record-topic" type="text" placeholder="主题" aria-label="按主题查找">
+      <input id="record-date" type="date" aria-label="按日期查找（起始）">
+    </div>
+    <div id="alerts-home" class="research-records"></div>
+    <div id="history-review" class="research-records"></div>
+    <div id="tracking-list" class="research-records"></div>
     <div id="research-records" class="research-records"></div>
   </aside>
 
@@ -186,6 +197,7 @@
       </div>
       <div id="attach-menu" class="attach-menu" hidden>
         <button id="attach-file-btn" type="button">上传文件 / 图片…</button>
+        <button id="attach-source-btn" type="button">加为来源（网址 / 截图 / 文件）…</button>
         <div class="attach-note">支持多行文本、文本/表格/图片文件、粘贴网址或截图。图片将按当前模型能力处理，不会强行塞入请求。</div>
       </div>
     </div>

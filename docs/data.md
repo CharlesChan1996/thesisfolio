@@ -162,3 +162,22 @@ duckdb.sql("SELECT * FROM read_parquet('data/bars/d/RB0_SHFE.parquet') LIMIT 5")
 ## 标的身份（0.4.3-01）
 
 统一入口 `thesisfolio/symbol_identity.py:resolve_symbol`：市场、交易所、品种、主连/具体合约共同确定对象，研究、行情、数据、验证器、导出共用同一结果。期货主连须命中品种注册表（如 M0/SC0/MA0），具体合约保留（如 RB2510/EC2410），未知品种不按后缀猜测；六位代码须命中指数/ETF 注册表或 A 股代码段；000001（上证指数/平安银行）等同号多市场裸代码抛 `AmbiguousSymbolError` 并给出候选，需用 `idx:000001` / `stock:000001`、vt_symbol（`000001.SZSE` / `000001.SSE`）或 market/exchange 参数消歧。界面（`ui_data.py kline`、`workbench_data.py kline`）、工具（`quant_api.py bars`）与导出共用 `result_feedback.select_dataset` 选唯一数据集：本地同号多份且输入未消歧时返回 `needs_choice` 与候选，不混读、不静默取第一份；本地只有一份时选它并标注其交易所/市场。旧自选条目用 `migrate_watchlist_entry` 迁移，无歧义才补 identity，歧义标 needs_choice。
+
+## 两序列对照与回测实验记录（0.6.1）
+
+`thesisfolio/series_compare.py` 对照两条同周期本地序列：按原始时间精确对齐
+（`exact_time_no_fill`），休市/错时/缺口与不可见（`available_at` 晚于截止）
+保留空白，不前填不插值。归一化指数 = 收盘 ÷ 基期收盘 × 100（基期为首个共同
+时间或显式指定）；差值 = 主收盘 − 对照收盘，只在同单位、同币种、同价格口径
+时开放，缺单位或口径不一致拒绝。入口：行情页“叠加比较”、`workbench_data.py
+compare M0 RM0 --mode difference`、`quant_api.py compare`；导出 CSV 带基期、
+公式、单位与两边数据版本。基差/期限结构/内外盘专用计算暂缓（缺现货规格、
+地点、合约月、汇率时点与费用假设等依据）。
+
+`thesisfolio/backtest_run.py` 是现有回测的研究记录编排：预检复用
+`dataflow` 的 ensure 口径，缺数据（missing/partial）中止并给补齐路径、
+不运行引擎、不临时访问未验证网络（补齐是显式 `ensure`/`--ensure-data` 的事）；
+覆盖待核对记入局限不声称完整。成功/失败/终止都写入 research.db 的
+experiment 记录，含配置与策略代码哈希、数据清单与指纹、结果与局限；
+相同本地输入重复运行指纹一致。入口 `run_backtest.py <config>
+--record-experiment [--experiment-thesis TH-..] [--experiment-question Q-..]`。

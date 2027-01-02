@@ -27,7 +27,7 @@ def ensure_key():
     print("留空直接回车可跳过，之后可手动编辑 pi-agent/auth.json 或再次运行 首次运行向导.cmd。")
     key = input("DEEPSEEK_API_KEY: ").strip()
     if not key:
-        print("[跳过] 未填写 Key，启动 pi-web 后无法对话，但回测与数据可用。")
+        print("[跳过] 未填写 Key，工作台仍可看本地资料、导入与取数；发送问题时再配置模型。")
         return False
     data["deepseek"] = {"type": "api_key", "key": key}
     auth_file.parent.mkdir(parents=True, exist_ok=True)
@@ -54,8 +54,8 @@ def main():
     subprocess.call([sys.executable, "-X", "utf8", str(ROOT / "scripts" / "check_env.py")], cwd=str(ROOT))
     print()
     print("下一步：")
-    print("  1) 双击「数据导入向导.cmd」：勾选市场/品种下载行情（AKShare 免 Key，全部存为 Parquet）")
-    print("  2) 双击「启动量化工作台.cmd」：打开 pi-web 界面（可让 AI 查行情/写 Word/Excel/PPT/搜索网页）")
+    print("  1) 双击「启动量化工作台.cmd」：打开 thesisfolio 工作台（数据/新闻/行情/研究四屏）")
+    print("  2) 排障回退旧版：双击「启动旧版工作台（回退）.cmd」，或 python scripts/launch_default.py --set legacy")
     return 0
 
 

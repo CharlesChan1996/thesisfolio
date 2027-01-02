@@ -31,7 +31,7 @@ CHANNELS_FILE = ROOT / "research_desk" / "channels.tsv"
 
 ID_PATTERN = re.compile(r"^[a-z][a-z0-9._-]{0,63}$")
 
-READ_METHODS = ("parquet", "rss", "html", "akshare", "http")
+READ_METHODS = ("parquet", "rss", "html", "akshare", "http", "file")
 TYPES = ("market", "news", "indicator", "calendar", "subscription")
 STATUSES = ("candidate", "verified", "disabled")
 
@@ -41,6 +41,7 @@ DEFAULT_TYPE_BY_READ_METHOD = {
     "html": "subscription",
     "http": "subscription",
     "akshare": "news",
+    "file": "indicator",
 }
 
 _REQUIRED_FIELDS = ("id", "name", "description", "read_method", "locator")
@@ -67,6 +68,9 @@ class DatasetDefinition:
     sample: Any = field(default_factory=list)
     version: int = 1
     upstream_coverage: str = ""
+    publisher: str = ""
+    fields: tuple[str, ...] = ()
+    credential_ref: str = ""  # 只引用本机配置名，凭据值不进定义/导出/日志
 
     def __post_init__(self):
         _validate_id(self.id)
@@ -85,13 +89,18 @@ class DatasetDefinition:
             raise ValueError(f"未知状态：{self.status}（支持 {', '.join(STATUSES)}）")
 
         locator = _normalize_locator(self.locator)
+        _reject_credential_values(locator)
         if read_method in ("rss", "html", "http"):
             url = locator.get("url")
             if not isinstance(url, str) or not url.strip():
                 raise ValueError(f"{read_method} 定义必须在 locator 中提供 url")
+        if read_method == "file" and not (locator.get("path") or locator.get("snapshot")):
+            raise ValueError("file 定义必须在 locator 中提供 path（已授权路径）或 snapshot（一次性快照）")
+        if self.credential_ref and not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", str(self.credential_ref)):
+            raise ValueError("credential_ref 只能是本机配置名，不能是凭据值")
         aliases = _normalize_aliases(self.aliases)
 
-        for name in ("category", "unit", "frequency", "market", "timezone", "license", "upstream_coverage"):
+        for name in ("category", "unit", "frequency", "market", "timezone", "license", "upstream_coverage", "publisher", "credential_ref"):
             value = getattr(self, name)
             if value is not None and not isinstance(value, str):
                 raise ValueError(f"{name} 必须是字符串")
@@ -107,9 +116,10 @@ class DatasetDefinition:
         object.__setattr__(self, "aliases", aliases)
         if not isinstance(self.version, int) or isinstance(self.version, bool) or self.version < 1:
             raise ValueError("version 必须是 >=1 的整数（定义版本，与资料版本分开）")
-        for name in ("category", "unit", "frequency", "market", "timezone", "license", "upstream_coverage"):
+        for name in ("category", "unit", "frequency", "market", "timezone", "license", "upstream_coverage", "publisher", "credential_ref"):
             value = getattr(self, name)
             object.__setattr__(self, name, value.strip() if isinstance(value, str) else "")
+        object.__setattr__(self, "fields", _normalize_aliases(self.fields))
 
     @property
     def is_verified(self) -> bool:
@@ -138,6 +148,9 @@ class DatasetDefinition:
             "sample": self.sample,
             "version": self.version,
             "upstream_coverage": self.upstream_coverage,
+            "publisher": self.publisher,
+            "fields": list(self.fields),
+            "credential_ref": self.credential_ref,
         }
 
     @classmethod
@@ -171,6 +184,9 @@ class DatasetDefinition:
             sample=data.get("sample", []),
             version=data.get("version", 1),
             upstream_coverage=data.get("upstream_coverage", ""),
+            publisher=data.get("publisher", ""),
+            fields=data.get("fields", ()),
+            credential_ref=data.get("credential_ref", ""),
         )
 
 
@@ -185,6 +201,17 @@ def _validate_id(dataset_id: str) -> None:
         raise ValueError(
             f"数据集 ID 不合法：{dataset_id!r}（须为小写字母开头，仅含 a-z0-9._-，最长 64 字符）"
         )
+
+
+_CREDENTIAL_KEYS = {"password", "passwd", "token", "secret", "api_key", "apikey",
+                    "access_key", "authorization", "cookie", "credential"}
+
+
+def _reject_credential_values(locator: Mapping[str, Any]) -> None:
+    for key in locator:
+        if str(key).strip().lower() in _CREDENTIAL_KEYS:
+            raise ValueError(
+                f"locator.{key} 不能存凭据值；凭据只用 credential_ref 引用本机配置")
 
 
 def _normalize_locator(locator: Any) -> dict[str, Any]:
@@ -272,10 +299,12 @@ def serialize_definition(definition: DatasetDefinition) -> str:
     ]
     if definition.upstream_coverage:
         lines.append(f"upstream_coverage = {_toml_value(definition.upstream_coverage)}")
-    for name in ("category", "unit", "frequency", "market", "timezone", "license"):
+    for name in ("category", "unit", "frequency", "market", "timezone", "license", "publisher", "credential_ref"):
         value = getattr(definition, name)
         if value:
             lines.append(f"{name} = {_toml_value(value)}")
+    if definition.fields:
+        lines.append(f"fields = {_toml_value(list(definition.fields))}")
     if definition.aliases:
         lines.append(f"aliases = {_toml_value(list(definition.aliases))}")
     sample = definition.sample

@@ -28,7 +28,7 @@ let suppressed = new Set();
 const view = {
   data: { query: '', filter: 'all', selectedId: null, scrollY: 0, focus: null },
   news: { query: '', filter: 'all', selectedId: null, scrollY: 0, listScroll: 0, readerScroll: 0, focus: null },
-  market: { query: '', symbol: null, period: 'd', window: null, scrollY: 0, listScroll: 0, focus: null },
+  market: { query: '', symbol: null, period: 'd', window: null, scrollY: 0, listScroll: 0, focus: null, ma: [5, 10], pendingRange: null, overlay: null },
   research: { mode: 'overview', scrollY: 0, focus: null, drawerOpen: false },
 };
 let klineData = null;
@@ -37,10 +37,17 @@ let klineError = '';
 let klineToken = 0;
 const klineCache = new Map();
 let chartGeo = null;
+let compareData = null;  // 0.6.1 两序列对照（同周期重算，缺口留空）
 let chartDrag = null;
 let returnContext = null;
 let newQuestionInFlight = false;
 let pendingUserEvent = null;
+let currentQuestionId = null;  // 0.4.8 本次提问冻结的研究问题 ID
+let recordRows = [];
+let trackingRows = [];
+let alertsHome = null;
+let historyReview = null;
+let scheduleRows = {};
 
 // ---------------- basic utils ----------------
 async function api(path, { method = 'GET', body } = {}) {
@@ -211,11 +218,12 @@ function renderRefChips() {
     const kindLabel = r.kind === 'chart' ? '图表' : r.kind === 'url' ? '网址' : r.kind === 'attachment' ? '附件' : r.kind === 'news' || r.kind === 'material' ? '资料' : '参考';
     const meta = r.kind === 'chart' && r.visible_range ? ` · ${r.visible_range}` : (r.source ? ` · ${r.source}` : '');
     const title = `${r.title || r.url || r.name || r.key}${meta}`;
-    return `<span class="ref-chip" title="${esc(title)}"><span class="ref-kind">${kindLabel}</span><span class="ref-label">${esc(title)}</span><button type="button" data-remove-ref="${esc(r.key)}" aria-label="移除引用">×</button></span>`;
+    const clickable = r.kind === 'chart' ? ` data-chart-ref="${esc(r.key)}" role="button" tabindex="0" title="${esc(title)}（点击查看当时快照/返回原图）"` : ` title="${esc(title)}"`;
+    return `<span class="ref-chip"${clickable}><span class="ref-kind">${kindLabel}</span><span class="ref-label">${esc(title)}</span><button type="button" data-remove-ref="${esc(r.key)}" aria-label="移除引用">×</button></span>`;
   }).join('');
 }
 function refToApi(r) {
-  if (r.kind === 'chart') return { kind: 'chart', symbol: r.symbol, interval: r.interval, start: r.start || undefined, end: r.end || undefined };
+  if (r.kind === 'chart') return { kind: 'chart', symbol: r.symbol, interval: r.interval, start: r.start || undefined, end: r.end || undefined, timezone: r.timezone, data_version: r.data_version, snapshot: r.snapshot, price_caliber: r.price_caliber };
   if (r.kind === 'url') return { kind: 'url', url: r.url };
   if (r.kind === 'attachment') return { kind: 'attachment', name: r.name, mime: r.mime, text: r.text || '' };
   return { kind: 'material', id: r.id };
@@ -349,11 +357,16 @@ async function loadWorkspace({ fresh = false } = {}) {
   }
 }
 function latestNewsItems() { return workspace?.news?.items || []; }
-function findNews(id) { return latestNewsItems().find((n) => String(n.id) === String(id)); }
+function allNewsMaterials() { return workspace?.news?.materials || latestNewsItems(); }
+function findNews(id) {
+  // 按材料 ID 选择：折叠行、转载、更正版本都能点回同一原文
+  return latestNewsItems().find((n) => String(n.id) === String(id))
+    || allNewsMaterials().find((n) => String(n.id) === String(id));
+}
 
 function ensureNewsSelection() {
   const items = latestNewsItems();
-  if (view.news.selectedId && items.some((n) => String(n.id) === String(view.news.selectedId))) return;
+  if (view.news.selectedId && findNews(view.news.selectedId)) return;
   const fromLatest = workspace?.overview?.latest_change;
   if (fromLatest && items.some((n) => String(n.id) === String(fromLatest.id))) view.news.selectedId = fromLatest.id;
   else view.news.selectedId = items[0]?.id || null;
@@ -366,14 +379,22 @@ function ensureMarketSelection() {
   view.market.symbol = rows.find((r) => r.code === preferred)?.code || rows.find((r) => r.price !== null)?.code || rows[0]?.code || view.market.symbol || null;
 }
 function isNewsFollowed(item) {
-  const rows = workspace?.market?.rows || [];
-  if (!rows.length) return false;
-  const hay = `${item.title || ''} ${item.content || ''}`;
-  const sym = String(item.metadata?.market?.symbol || '').toUpperCase();
-  if (sym && rows.some((r) => String(r.code).toUpperCase() === sym)) return true;
-  return rows.some((r) => (r.code && hay.toUpperCase().includes(String(r.code).toUpperCase())) || (r.name && r.name.length > 1 && hay.includes(r.name)));
+  // 0.4.6-05：关注的是事件，状态来自研究记录，不再按自选猜测
+  if (item.followed) return true;
+  const follows = workspace?.news?.follows || [];
+  return Boolean(item.event_id && follows.some((f) => String(f.event_id) === String(item.event_id)));
+}
+function relatedForNews(item) {
+  if (Array.isArray(item.related) && item.related.length) return item.related;
+  const metaRel = item.metadata?.news?.related;
+  if (Array.isArray(metaRel) && metaRel.length) return metaRel;
+  const sym = String(item.metadata?.market?.symbol || '').trim();
+  return sym ? [{ symbol: sym, reason: '材料标注的关联标的' }] : [];
 }
 function linkedSymbolForNews(item) {
+  const rel = relatedForNews(item);
+  if (view.news.relatedSymbol && rel.some((r) => r.symbol === view.news.relatedSymbol)) return view.news.relatedSymbol;
+  if (rel.length) return rel[0].symbol;
   const sym = String(item.metadata?.market?.symbol || '').trim();
   if (sym) return sym;
   const rows = workspace?.market?.rows || [];
@@ -413,8 +434,14 @@ function renderCatalog() {
   }
   const rows = filteredCatalog();
   if (!rows.length) {
-    const msg = (workspace?.catalog || []).length ? '没有符合当前搜索/筛选的数据集' : '本地暂无数据；可在旧版数据导入向导导入行情，或在研究库录入资料';
-    tbody.innerHTML = `<tr><td colspan="6" class="table-state">${esc(msg)}</td></tr>`;
+    const empty = !(workspace?.catalog || []).length;
+    const msg = empty ? '本地暂无数据；可按名称取数（如豆粕），或导入文件/在研究库录入资料。示例只填搜索，不会写入演示数据。' : '没有符合当前搜索/筛选的数据集';
+    tbody.innerHTML = `<tr><td colspan="6" class="table-state">${esc(msg)}${empty ? ' <button class="pill-btn" type="button" data-example-search="豆粕">试试搜豆粕</button>' : ''}</td></tr>`;
+    tbody.querySelector('[data-example-search]')?.addEventListener('click', (e) => {
+      const q = e.currentTarget.dataset.exampleSearch;
+      const input = $('catalog-search'); if (input) input.value = q;
+      view.data.query = q; renderCatalog();
+    });
     return;
   }
   tbody.innerHTML = rows.map((r) => {
@@ -500,12 +527,27 @@ async function openCatalogDrawer(id) {
         <tr><th>用途</th><td>${esc(row.description || '')}</td></tr>
       </table>
       <h3>真实样本（最多 5 条）</h3><div id="drawer-sample">读取中…</div>
-      <div class="drawer-actions"><button id="drawer-primary" class="primary-btn" type="button">${esc(row.primary_action_label || '试取')}</button></div>`;
+      <div class="drawer-actions"><button id="drawer-primary" class="primary-btn" type="button">${esc(row.mine ? '重新试取' : (row.primary_action_label || '试取'))}</button>${row.mine ? `<button id="drawer-disable" class="outline-btn" type="button">${row.definition_status === 'disabled' ? '恢复来源' : '停用来源'}</button>` : ''}</div>`;
     showGenericDrawer();
-    $('drawer-primary').addEventListener('click', () => {
-      toast(row.definition_status === 'candidate'
-        ? '候选来源需先试取对照样本后才标可用；试取入口在 v0.4.7 个人来源接入，当前不冒报成功'
-        : '取数走统一入口 scripts/data_import.py fetch；界面内一键取数随 v0.4.5–0.4.8 逐屏接入');
+    $('drawer-primary').addEventListener('click', async () => {
+      if (!row.mine) {
+        toast(row.definition_status === 'candidate'
+          ? '候选来源未经试取不标已验证；可用「添加来源」给网址/文件试取登记，当前不冒报成功'
+          : '行情取数走统一入口 scripts/data_import.py fetch；界面内一键取数随 v0.4.8 接入');
+        return;
+      }
+      try {
+        const out = await api('/api/source', { method: 'POST', body: { action: 'refetch', definition_id: row.id } });
+        toast(out.ok ? `复取成功，导入 ${out.imported ?? 0} 条` : (out.reason || '复取失败，旧快照保留'), out.ok ? 'info' : 'warning');
+        await loadWorkspace({ fresh: true });
+      } catch (e) { toast(`复取失败：${e.message}`, 'error'); }
+    });
+    $('drawer-disable')?.addEventListener('click', async () => {
+      const action = row.definition_status === 'disabled' ? 'restore' : 'disable';
+      await api('/api/source', { method: 'POST', body: { action, definition_id: row.id } });
+      toast(action === 'disable' ? '已停用该来源（快照与手动导入保留，其他来源不受影响）' : '已恢复来源');
+      closeGenericDrawer();
+      await loadWorkspace({ fresh: true });
     });
     try {
       const d = await api(`/api/dataset-sample?id=${encodeURIComponent(row.id)}`);
@@ -560,7 +602,8 @@ function filteredNews() {
   return items.filter((n) => {
     if (view.news.filter === 'watch' && !isNewsFollowed(n)) return false;
     if (!q) return true;
-    return `${n.title || ''} ${n.source || ''} ${n.kind_label || ''} ${n.content || ''}`.toLowerCase().includes(q);
+    const reps = (n.reprints || []).map((r) => `${r.title || ''} ${r.source || ''}`).join(' ');
+    return `${n.title || ''} ${n.source || ''} ${n.kind_label || ''} ${n.content || ''} ${reps}`.toLowerCase().includes(q);
   });
 }
 function renderNewsScreen() {
@@ -581,25 +624,34 @@ function renderNewsList() {
   }
   const all = latestNewsItems();
   const rows = filteredNews();
+  const sourcesHtml = (workspace?.news?.sources || []).map((s) => {
+    const state = s.last_failure && (!s.last_success_at || String(s.last_failure.at) > String(s.last_success_at))
+      ? `更新失败：${s.last_failure.reason || ''}（最后成功 ${fmtTime(s.last_success_at) || '无'}）`
+      : s.last_success_at ? `最后成功 ${fmtTime(s.last_success_at)}` : '尚未手动刷新（候选来源，未验证）';
+    return `<div class="news-source-row"><span>${esc(s.name)}</span><span class="muted">${esc(state)}</span></div>`;
+  }).join('');
   if (!all.length) {
-    box.innerHTML = `<div class="list-empty">本地暂无新闻资料。<br>可在研究库录入，或等待 v0.4.6 接入公开新闻源；当前不会伪造示例新闻。</div>`;
+    box.innerHTML = `<div class="list-empty">本地暂无新闻资料。<br>点“手动刷新”取财联社快讯与 EIA 订阅；不会伪造示例新闻。</div>${sourcesHtml}`;
     return;
   }
   if (!rows.length) {
-    box.innerHTML = `<div class="list-empty">${all.length ? '没有符合当前搜索/筛选的资讯。<br>“关注”按当前自选标的筛选；持续跟踪在 v0.4.6 接入。' : '暂无资讯'}</div>`;
+    box.innerHTML = `<div class="list-empty">没有符合当前搜索/筛选的资讯。<br>“关注”只显示已关注事件的材料。</div>${sourcesHtml}`;
     return;
   }
   box.innerHTML = rows.map((n) => {
     const sel = String(n.id) === String(view.news.selectedId);
-    const linked = linkedSymbolForNews(n);
+    const linked = relatedForNews(n).map((r) => r.symbol).join(' / ');
+    const badges = [n.relation_label && n.relation !== 'original' ? n.relation_label : '',
+      n.reprint_count ? `转载×${n.reprint_count}` : '',
+      n.version > 1 ? `v${n.version}` : ''].filter(Boolean).join(' · ');
     return `<button type="button" class="news-item${sel ? ' selected' : ''}" data-news-id="${esc(n.id)}" aria-current="${sel ? 'true' : 'false'}">
       <div class="news-item-top">
-        <span class="meta">${(isNewsFollowed(n) ? '<span class="news-dot" aria-label="与自选相关"></span>' : '')}<span>${esc(fmtClock(n.published_at || n.first_seen_at))}</span><span>${esc(n.source || '未知来源')}</span></span>
-        <span class="tag">${esc(linked ? `${linked}` : (n.kind_label || n.kind || '资讯'))}${n.simulated ? ' · 样例' : ''}</span>
+        <span class="meta">${(isNewsFollowed(n) ? '<span class="news-dot" aria-label="已关注事件"></span>' : '')}<span>${esc(n.published_at ? fmtClock(n.published_at) : '发布时间未知')}</span><span>${esc(n.source || '未知来源')}</span></span>
+        <span class="tag">${esc(linked || n.kind_label || n.kind || '资讯')}${badges ? ` · ${esc(badges)}` : ''}${n.simulated ? ' · 样例' : ''}</span>
       </div>
       <p class="news-item-title">${esc(n.title || n.id)}</p>
     </button>`;
-  }).join('');
+  }).join('') + sourcesHtml;
   box.scrollTop = prevScroll;
 }
 function renderNewsReader() {
@@ -621,74 +673,117 @@ function renderNewsReader() {
   }
   const bodyClean = stripReportHeader(item.content, item);
   const paragraphs = bodyClean.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  const related = relatedForNews(item);
   const linked = linkedSymbolForNews(item);
-  const meta = item.metadata || {};
-  const revisions = Array.isArray(meta.revisions) ? meta.revisions : [];
-  const actual = meta.actual && typeof meta.actual === 'object' ? meta.actual : null;
+  const followed = isNewsFollowed(item);
+  const reprints = Array.isArray(item.reprints) ? item.reprints : [];
+  const timeline = Array.isArray(item.timeline) ? item.timeline : [];
   const bodyHtml = paragraphs.length
     ? paragraphs.map((p) => `<p>${esc(p)}</p>`).join('')
     : `<p class="muted">（原件只包含标题/元数据或正文为空；不编造摘要。）</p>`;
+  const scopeNote = item.content_scope === 'summary'
+    ? `<p class="muted small">当前只取得摘要，完整内容见原文链接${item.url ? `：${esc(item.url)}` : ''}。${item.license ? esc(item.license) : ''}</p>` : '';
+  const reprintHtml = reprints.length ? `<section class="article-section">
+      <h2 class="section-label">同源转载（${reprints.length}）</h2>
+      ${reprints.map((r) => `<div class="news-reprint-row">
+        <button type="button" class="text-btn" data-open-news="${esc(r.id)}">${esc(r.source || '转载')} · ${esc(r.title || r.id)}</button>
+        <button type="button" class="text-btn" data-news-unmerge="${esc(r.id)}" title="撤销误合并，拆为独立一行">拆出</button>
+      </div>`).join('')}
+    </section>` : '';
+  const versionHtml = (item.version > 1 || item.supersedes)
+    ? `<p class="muted small">${esc(item.relation_label || '更正')} · 版本 v${esc(item.version || 1)}${item.supersedes ? ` · <button type="button" class="text-btn" data-open-news="${esc(item.supersedes)}">查看上一版本</button>` : ''}</p>` : '';
+  const relatedHtml = related.length ? `<div class="related-switch">${related.map((r) =>
+    `<button type="button" class="seg-btn${r.symbol === linked ? ' active' : ''}" data-related-symbol="${esc(r.symbol)}" title="${esc(r.reason || '')}">${esc(r.symbol)}${r.reason ? ` · ${esc(r.reason)}` : ''}</button>`).join('')}</div>` : '';
   box.innerHTML = `
     <header class="article-header">
       <div class="article-title-row">
         <h1 class="article-title">${esc(item.title || item.id)}</h1>
-        <button id="news-track-btn" class="outline-btn" type="button" aria-pressed="false" title="持续跟踪在 v0.4.6 接入；当前仅可引用到提问">持续跟踪</button>
+        <button id="news-track-btn" class="outline-btn" type="button" aria-pressed="${followed ? 'true' : 'false'}" title="关注整个事件；当前仅在手动刷新时检查新材料">${followed ? '已关注事件' : '关注事件'}</button>
       </div>
       <div class="article-meta">
         <div class="article-meta-left">
           <span>${esc(item.source || '未知来源')}</span><span>·</span>
           <span>发布 ${esc(fmtTime(item.published_at, { seconds: true }) || '未知')}</span><span>·</span>
           <span>首次获取 ${esc(fmtTime(item.first_seen_at, { seconds: true }) || '未知')}</span>
+          ${item.relation_label ? `<span>·</span><span>${esc(item.relation_label)}</span>` : ''}
           ${item.simulated ? '<span class="badge-sim">模拟样例</span>' : ''}
         </div>
         <button id="news-original-btn" class="text-btn" type="button" ${item.content || item.raw_path ? '' : 'disabled'}>查看原文</button>
       </div>
+      ${followed ? '<p class="muted small">已关注该事件；当前仅在手动刷新时检查新材料（自动更新在 v0.5.1）。取消关注不删除材料。</p>' : ''}
     </header>
-    <div class="article-body">${bodyHtml}</div>
+    <div class="article-body">${bodyHtml}${scopeNote}${versionHtml}</div>
+    ${reprintHtml}
     ${linked ? `<section class="article-section" aria-labelledby="related-market-heading">
       <div class="article-section-head">
         <div class="related-title"><h2 id="related-market-heading" class="section-label">关联行情</h2><span class="related-name"></span></div>
         <div class="related-quote" id="news-related-quote"></div>
       </div>
+      ${relatedHtml}
       <div class="mini-chart-box" id="news-mini-chart"><div class="list-empty">读取本地行情…</div></div>
-    </section>` : ''}
-    ${(revisions.length || actual) ? `<section class="article-section" aria-labelledby="event-evolution-heading">
+    </section>` : '<section class="article-section"><div class="list-empty">无关联行情</div></section>'}
+    ${timeline.length ? `<section class="article-section" aria-labelledby="event-evolution-heading">
       <h2 id="event-evolution-heading" class="section-label">事件演变</h2>
       <ol class="timeline" id="news-timeline"></ol>
     </section>` : ''}`;
   box.scrollTop = prevScroll;
-  if ($('news-track-btn')) $('news-track-btn').addEventListener('click', () => toast('持续跟踪在 v0.4.6 接入；当前可把该资料引用到提问，或前往行情查看关联标的。'));
+  if ($('news-track-btn')) $('news-track-btn').addEventListener('click', () => toggleNewsFollow(item));
   if ($('news-original-btn')) $('news-original-btn').addEventListener('click', () => openNewsOriginal(item));
+  box.querySelectorAll('[data-open-news]').forEach((el) => el.addEventListener('click', () => selectNews(el.dataset.openNews, { attach: true })));
+  box.querySelectorAll('[data-news-unmerge]').forEach((el) => el.addEventListener('click', () => unmergeNews(el.dataset.newsUnmerge)));
+  box.querySelectorAll('[data-related-symbol]').forEach((el) => el.addEventListener('click', () => {
+    view.news.relatedSymbol = el.dataset.relatedSymbol;
+    renderNewsReader();
+  }));
   renderNewsTimeline(item);
   if (linked) updateNewsRelated(item, linked);
+}
+async function toggleNewsFollow(item) {
+  try {
+    const action = isNewsFollowed(item) ? 'unfollow' : 'follow';
+    const out = await api('/api/news-follow', { method: 'POST', body: { action, target: item.id } });
+    toast(action === 'follow' ? `关注已保存（${out.follow_id}）；仅在手动刷新时检查` : '已取消关注，材料保留');
+    await loadWorkspace({ fresh: true });
+  } catch (e) { toast(`关注操作失败：${e.message}`, 'error'); }
+}
+async function unmergeNews(id) {
+  try {
+    await api('/api/news-unmerge', { method: 'POST', body: { id } });
+    toast('已拆出为独立一行');
+    await loadWorkspace({ fresh: true });
+  } catch (e) { toast(`拆出失败：${e.message}`, 'error'); }
+}
+async function refreshNews() {
+  try {
+    toast('手动刷新中：财联社快讯 + EIA 订阅…');
+    const out = await api('/api/news-refresh', { method: 'POST', body: { source: 'all' } });
+    const parts = (out.results || []).map((r) => r.state === 'error'
+      ? `${r.name} 失败：${r.error}（最后成功 ${r.last_success_at || '无'}，已存原文保留）`
+      : r.state === 'no_new' ? `${r.name} 没有新消息` : `${r.name} 新增 ${r.new} 条`);
+    toast(parts.join('；') || '刷新完成');
+    await loadWorkspace({ fresh: true });
+  } catch (e) { toast(`手动刷新失败：${e.message}`, 'error'); }
 }
 function renderNewsTimeline(item) {
   const ol = $('news-timeline');
   if (!ol) return;
-  const meta = item.metadata || {};
-  const revisions = Array.isArray(meta.revisions) ? meta.revisions.slice() : [];
-  const actual = meta.actual && typeof meta.actual === 'object' ? meta.actual : null;
-  revisions.sort((a, b) => String(a.published_at || '').localeCompare(String(b.published_at || '')));
-  const rows = [];
-  for (let i = 0; i < revisions.length; i++) {
-    const r = revisions[i];
-    const val = r.value !== undefined ? `${r.value}${r.unit ? ` ${r.unit}` : ''}` : '';
-    let text = `${r.label || '预估'} ${val}`.trim();
-    const delta = r.delta !== undefined ? Number(r.delta) : null;
-    if (delta !== null && Number.isFinite(delta)) text += `（${delta > 0 ? '+' : ''}${delta}${r.unit ? ` ${r.unit}` : ''}）`;
-    rows.push({ date: fmtDateOnly(r.published_at) || fmtTime(r.published_at), text, cls: i === revisions.length - 1 ? 'current' : '' });
-  }
-  if (actual) {
-    const pending = String(actual.status || '').toLowerCase() === 'pending';
-    const when = actual.publish_date || '';
-    if (pending) {
-      rows.push({ date: when ? `${when}（待公布）` : '后续', text: '等待实际数据公布（当前不显示未来值）', cls: 'pending', pending: true });
-    } else if (actual.value !== undefined) {
-      rows.push({ date: fmtDateOnly(actual.published_at || actual.publish_date) || '实际', text: `${actual.label || '实际'} ${actual.value}${actual.unit ? ` ${actual.unit}` : ''}`, cls: '' });
-    }
+  let rows = Array.isArray(item.timeline) ? item.timeline : [];
+  if (!rows.length) {
+    // 本地旧材料无后端时间线时，用元数据预估/待公布兜底
+    const meta = item.metadata || {};
+    const revisions = Array.isArray(meta.revisions) ? meta.revisions : [];
+    rows = revisions.map((r) => ({ time_label: fmtDateOnly(r.published_at) || '', text: `预估 ${r.value}${r.unit || ''}`, published_at: r.published_at || '' }));
+    if (meta.actual?.status === 'pending') rows.push({ time_label: `${meta.actual.publish_date || ''} 待公布`, text: '待公布：等待实际数据公布（不显示未来值）', pending: true });
   }
   if (!rows.length) { ol.innerHTML = '<li class="muted">暂无事件时间线记录</li>'; return; }
-  ol.innerHTML = rows.map((r) => `<li class="${r.cls}"><span class="t-date">${esc(r.date)}</span><span class="t-text${r.pending ? ' pending' : ''}">${esc(r.text)}</span></li>`).join('');
+  ol.innerHTML = rows.map((r) => {
+    const label = `${r.time_label || fmtTime(r.published_at) || '发布时间未知'}${r.after_close ? ' · 盘后' : ''}`;
+    const text = r.material_id
+      ? `<button type="button" class="text-btn" data-open-news="${esc(r.material_id)}">${esc(r.text || r.title || r.material_id)}</button>${r.source ? ` <span class="muted">${esc(r.source)}</span>` : ''}`
+      : esc(r.text || r.title || '');
+    return `<li class="${r.pending ? 'pending' : ''}"><span class="t-date">${esc(label)}</span><span class="t-text${r.pending ? ' pending' : ''}">${text}</span></li>`;
+  }).join('');
+  ol.querySelectorAll('[data-open-news]').forEach((el) => el.addEventListener('click', () => selectNews(el.dataset.openNews, { attach: true })));
 }
 async function updateNewsRelated(item, symbol) {
   const mini = $('news-mini-chart');
@@ -771,6 +866,9 @@ function newsRefForItem(item) {
     key: `news:${item.id}`, kind: 'news', id: item.id, type: 'news',
     title: item.title || item.id, source: item.source || '',
     published_at: item.published_at || '', first_seen_at: item.first_seen_at || '',
+    event_id: item.event_id || '', version: item.version || item.metadata?.news?.version || 1,
+    upstream_id: item.upstream_id || item.metadata?.news?.upstream_id || '',
+    relation: item.relation || item.metadata?.news?.relation || 'original',
   };
 }
 function syncAutoNewsRef() {
@@ -779,6 +877,10 @@ function syncAutoNewsRef() {
 }
 function selectNews(id, { attach = true, user = true, switchScreen = false } = {}) {
   if (!findNews(id)) return;
+  if (String(view.news.selectedId) !== String(id)) {
+    view.news.relatedSymbol = null;
+    view.news.readerScroll = 0;
+  }
   view.news.selectedId = id;
   if (switchScreen && activeTab !== 'news') {
     switchTab('news', { selectNewsId: id, attachNews: attach });
@@ -804,34 +906,40 @@ function renderWatchList() {
   }
   const all = workspace?.market?.rows || [];
   if (!all.length) {
-    box.innerHTML = `<div class="list-empty">本地自选为空。<br>自选添加与管理在 v0.4.5 完善；当前不会展示演示标的。</div>`;
+    box.innerHTML = `<div class="list-empty">本地自选为空。<br>点右上角 ＋ 按代码或中文名添加；不会展示演示标的。</div>`;
     return;
   }
   const q = view.market.query.trim().toLowerCase();
   const rows = all.filter((r) => !q || `${r.code} ${r.name} ${r.exchange_name}`.toLowerCase().includes(q));
-  if (!rows.length) { box.innerHTML = `<div class="list-empty">没有符合搜索的自选标的</div>`; return; }
+  if (!rows.length) { box.innerHTML = `<div class="list-empty">没有符合搜索的自选标的；点 ＋ 可按代码或中文名添加新品种。</div>`; return; }
   box.innerHTML = rows.map((r) => {
     const sel = r.code === view.market.symbol;
-    return `<button type="button" class="watch-row${sel ? ' selected' : ''}" data-symbol="${esc(r.code)}" aria-current="${sel ? 'true' : 'false'}">
-      <div class="watch-name-col"><span class="watch-name">${esc(r.name || r.code)}</span><span class="watch-code">${esc(r.code)}</span></div>
-      <div class="watch-right">
-        ${sparklineSvg(r.spark, { width: 44, height: 20, strokeWidth: 1.4 })}
-        <div class="watch-num"><span class="watch-price">${r.price !== null ? fmtNum(r.price) : '-'}</span><span class="watch-change ${pctClass(r.change_pct)}">${pctText(r.change_pct)}</span></div>
-      </div>
-    </button>`;
+    const arrow = r.direction === 'up' ? '▲' : r.direction === 'down' ? '▼' : '';
+    return `<div class="watch-row${sel ? ' selected' : ''}">
+      <button type="button" class="watch-main" data-symbol="${esc(r.code)}" aria-current="${sel ? 'true' : 'false'}" title="${esc([r.name, r.code, r.exchange_name, r.unit || '单位未标注', r.has_data ? '' : '本地暂无数据'].filter(Boolean).join(' · '))}">
+        <div class="watch-name-col"><span class="watch-name">${esc(r.name || r.code)}</span><span class="watch-code">${esc(r.code)}${r.has_data ? '' : ' · 未取数'}</span></div>
+        <div class="watch-right">
+          ${sparklineSvg(r.spark, { width: 44, height: 20, strokeWidth: 1.4 })}
+          <div class="watch-num"><span class="watch-price">${r.price !== null ? fmtNum(r.price) : '-'}</span><span class="watch-change ${pctClass(r.change_pct)}">${arrow}${pctText(r.change_pct)}</span></div>
+        </div>
+      </button>
+      <span class="watch-actions">
+        <button type="button" data-watch-move="-1" data-watch-code="${esc(r.code)}" aria-label="上移 ${esc(r.code)}" title="上移">↑</button>
+        <button type="button" data-watch-move="1" data-watch-code="${esc(r.code)}" aria-label="下移 ${esc(r.code)}" title="下移">↓</button>
+        <button type="button" data-watch-remove="${esc(r.code)}" aria-label="移出自选 ${esc(r.code)}" title="移出自选（不删除数据或引用）">×</button>
+      </span>
+    </div>`;
   }).join('');
   box.scrollTop = prevScroll;
 }
-function periodSpec() {
-  return [
-    { key: '1m', label: '分时', title: '分时在 v0.4.5 接入' },
-    { key: '5m', label: '5分', title: '5分钟在 v0.4.5 接入' },
-    { key: '15m', label: '15分', title: '15分钟在 v0.4.5 接入' },
-    { key: '60m', label: '60分', title: '60分钟在 v0.4.5 接入' },
-    { key: 'd', label: '日线', title: '日线' },
-    { key: 'w', label: '周线', title: '周线聚合在 v0.4.5 接入' },
-    { key: 'm', label: '月线', title: '月线聚合在 v0.4.5 接入' },
+function periodSpec(periods) {
+  const fallback = [
+    { key: '1m', label: '分时' }, { key: '5m', label: '5分' },
+    { key: '15m', label: '15分' }, { key: '60m', label: '60分' },
+    { key: 'd', label: '日线' }, { key: 'w', label: '周线' }, { key: 'm', label: '月线' },
   ];
+  if (!Array.isArray(periods) || !periods.length) return fallback.map((x) => ({ ...x, available: x.key === 'd', reason: '' }));
+  return periods;
 }
 async function loadKlineData(symbol, interval = 'd', limit = 400) {
   const key = `${String(symbol).toUpperCase()}|${interval}`;
@@ -867,16 +975,32 @@ async function ensureKlineForMarket({ syncRef = true } = {}) {
   klineData = null;
   renderMarketScreen();
   try {
-    const data = await loadKlineData(symbol, interval, 400);
+    const data = await loadKlineData(symbol, interval, 2000);
     if (token !== klineToken) return;
     klineData = data;
     klineLoading = false;
     klineError = '';
+    const periodInfo = (data.periods || []).find((x) => x.key === interval);
+    if (periodInfo && !periodInfo.available && interval !== 'd' && !view.market.pendingRange) {
+      view.market.period = 'd'; view.market.window = null;
+      toast(`${periodInfo.label}本地无数据，不伪造；已切回日线。获取路径：${data.fetch_command || ''}`);
+      return ensureKlineForMarket({ syncRef });
+    }
     if (!data.bars || !data.bars.length) {
       view.market.window = null;
+    } else if (view.market.pendingRange) {
+      const { start, end } = view.market.pendingRange;
+      view.market.pendingRange = null;
+      const si = data.bars.findIndex((b) => (b.time || b.date) >= String(start).slice(0, 16));
+      let ei = data.bars.length - 1;
+      for (let i = data.bars.length - 1; i >= 0; i--) { if ((data.bars[i].time || data.bars[i].date) <= String(end).slice(0, 16) || data.bars[i].date <= String(end).slice(0, 10)) { ei = i; break; } }
+      view.market.window = { start: si < 0 ? 0 : si, end: ei };
+      clampMarketWindow(data.bars);
     } else {
       clampMarketWindow(data.bars);
     }
+    await refreshCompare(token);
+    if (token !== klineToken) return;
     renderMarketScreen();
     if (syncRef) syncChartRef();
   } catch (e) {
@@ -887,13 +1011,14 @@ async function ensureKlineForMarket({ syncRef = true } = {}) {
     renderMarketScreen();
   }
 }
-async function openMarket(symbol, interval = null, { attach = true, fromCitation = false } = {}) {
+async function openMarket(symbol, interval = null, { attach = true, fromCitation = false, range = null } = {}) {
   const rows = workspace?.market?.rows || [];
   const row = rows.find((r) => r.code === symbol);
   const sym = row?.code || symbol;
   view.market.symbol = sym;
-  if (interval && ['d', '1m', '5m', '15m', '30m', '60m'].includes(interval)) view.market.period = interval;
+  if (interval && ['d', 'w', 'm', '1m', '5m', '15m', '30m', '60m'].includes(interval)) view.market.period = interval;
   view.market.window = null;
+  view.market.pendingRange = range;
   if (fromCitation) {
     if (!returnContext) saveReturnContext('thread');
     await switchTab('market', { keepReturn: true, attachChart: false });
@@ -939,11 +1064,11 @@ function renderMarketScreen() {
       <span class="market-quote-meta">${esc([dateMeta, unit || '单位未标注', k ? `复权 ${k.adjust || '不复权'}` : ''].filter(Boolean).join(' · '))}</span>
       ${sim ? '<span class="badge-sim">本地样例</span>' : ''}
     </div>`;
-  const available = new Set(k?.available_intervals || row?.intervals || []);
-  periods.innerHTML = periodSpec().map((p) => {
+  periods.innerHTML = periodSpec(k?.periods || row?.periods).map((p) => {
     const isActive = view.market.period === p.key;
-    const can = p.key === 'd' ? (available.has('d') || isActive) : available.has(p.key);
-    return `<button type="button" role="tab" class="period-btn${isActive ? ' active' : ''}" data-period="${p.key}" aria-selected="${isActive}" ${can ? '' : 'disabled'} title="${esc(can ? p.title : p.title)}">${p.label}</button>`;
+    const can = p.available || isActive;
+    const title = p.available ? (p.derived_from ? `由本地${p.derived_from}按交易时段聚合` : '本地数据') : (p.reason || '本地无数据，不伪造');
+    return `<button type="button" role="tab" class="period-btn${isActive ? ' active' : ''}" data-period="${p.key}" aria-selected="${isActive}" ${can ? '' : 'disabled'} title="${esc(title)}">${p.label}</button>`;
   }).join('');
   if (sourceLabel) sourceLabel.textContent = `来源：${k ? (k.source_label || k.source || '本地数据湖') : (sourceText || '待读取')}`;
   if (klineLoading) {
@@ -959,7 +1084,8 @@ function renderMarketScreen() {
     return;
   }
   if (!k || !k.bars || !k.bars.length) {
-    chart.innerHTML = `<div class="chart-empty"><b>暂无本地 K 线数据</b>${esc(name)} ${esc(view.market.period)} 没有本地记录；取数与导出在 v0.4.3 接入。<div class="empty-actions"><button class="pill-btn" type="button" data-goto-data>查看数据目录</button></div></div>`;
+    const fetchCmd = k?.fetch_command || '';
+    chart.innerHTML = `<div class="chart-empty"><b>暂无本地 K 线数据</b>${esc(name)} ${esc(view.market.period)} 没有本地记录，已保留所选标的。${k?.needs_choice ? '该代码有多个市场含义，请在自选里按市场重新添加。' : '直接获取（统一取数入口）：'}${fetchCmd ? `<code class="fetch-cmd">${esc(fetchCmd)}</code>` : ''}<div class="empty-actions">${fetchCmd ? `<button class="pill-btn" type="button" data-copy-fetch="${esc(fetchCmd)}">复制获取命令</button>` : ''}<button class="pill-btn" type="button" data-goto-data>查看数据目录</button></div></div>`;
     if (foot) foot.innerHTML = '';
     chartGeo = null;
     return;
@@ -1013,30 +1139,55 @@ function drawMarketChart(k) {
   const tickCount = Math.min(5, n);
   for (let t = 0; t < tickCount; t++) {
     const i = Math.round((t / Math.max(1, tickCount - 1)) * (n - 1));
-    labels.push(`<text x="${xOf(i).toFixed(1)}" y="${H - 10}" text-anchor="middle" fill="#A0A3B5" font-family="Spline Sans Mono, monospace" font-size="10">${esc(visible[i].date.slice(5))}</text>`);
+    labels.push(`<text x="${xOf(i).toFixed(1)}" y="${H - 10}" text-anchor="middle" fill="#A0A3B5" font-family="Spline Sans Mono, monospace" font-size="10">${esc(['d','w','m'].includes(k.interval) ? visible[i].date.slice(5) : (visible[i].time || '').slice(5))}</text>`);
   }
-  // news/event markers from workspace materials linked to this symbol
+  // 事件标记：后端按真实发布时间锚定（盘后落在两根之间），悬停读标题/时间/出处，点击开新闻
   const markers = [];
-  for (const item of latestNewsItems()) {
-    if (String(item.metadata?.market?.symbol || '').toUpperCase() !== String(k.symbol).toUpperCase()) continue;
-    const pub = item.published_at || item.first_seen_at || '';
-    const date = fmtDateOnly(pub);
-    const idx = bars.findIndex((b) => b.date === date);
-    if (idx < w.start || idx > w.end) continue;
-    const cx = xOf(idx - w.start);
-    const p = fmtParts(pub);
-    const afterClose = p && (Number(p.hour) > 15 || (Number(p.hour) === 15 && Number(p.minute) > 0));
-    const label = `${fmtClock(pub)}${afterClose ? ' 盘后' : ''} 发布`;
-    markers.push(`<line x1="${cx.toFixed(1)}" y1="${plotT}" x2="${cx.toFixed(1)}" y2="${volBot}" stroke="#A5B0FF" stroke-dasharray="3 3" stroke-width="1.2"/><circle cx="${cx.toFixed(1)}" cy="${plotT}" r="4" fill="#A5B0FF"/><text x="${Math.min(cx + 6, plotR - 70).toFixed(1)}" y="${plotT - 5}" fill="#A5B0FF" font-family="Spline Sans Mono, monospace" font-size="10">${esc(label)}</text>`);
+  for (const ev of (k.events || [])) {
+    const idx = ev.anchor_index;
+    if (idx === null || idx === undefined || idx < w.start || idx > w.end) continue;
+    const cx = xOf(Math.max(0, Math.min(n - 1, idx - w.start + (ev.anchor_offset || 0))));
+    const after = ev.position === 'after_close' || ev.position === 'non_trading' || ev.position === 'between_sessions';
+    const label = `${fmtClock(ev.published_at)}${after ? ' 盘后' : ''} 发布`;
+    const tip = `${ev.title || ''}｜${fmtTime(ev.published_at)}｜${ev.source || '出处未知'}${ev.version ? `｜版本 ${ev.version}` : ''}`;
+    markers.push(`<line x1="${cx.toFixed(1)}" y1="${plotT}" x2="${cx.toFixed(1)}" y2="${volBot}" stroke="#A5B0FF" stroke-dasharray="3 3" stroke-width="1.2"/><circle class="event-marker" data-event-id="${esc(ev.id)}" cx="${cx.toFixed(1)}" cy="${plotT}" r="6" fill="#A5B0FF" style="cursor:pointer"><title>${esc(tip)}</title></circle><text x="${Math.min(cx + 6, plotR - 70).toFixed(1)}" y="${plotT - 5}" fill="#A5B0FF" font-family="Spline Sans Mono, monospace" font-size="10">${esc(label)}</text>`);
+  }
+  // 0.6.1 叠加线：独立纵轴，缺口断开不连线
+  let overlaySvg = '';
+  if (compareData?.ok) {
+    const field = compareData.mode === 'difference' ? 'difference' : 'secondary_index';
+    const pts = visible.map((b, i) => {
+      const row = compareRowFor(b);
+      const v = row ? row[field] : null;
+      return v === null || v === undefined ? null : { i, v };
+    });
+    const vals = pts.filter(Boolean).map((x) => x.v);
+    if (vals.length > 1) {
+      const oHi = Math.max(...vals), oLo = Math.min(...vals);
+      const oSpan = oHi - oLo || Math.max(1, Math.abs(oHi) * 0.01);
+      const oy = (v) => plotT + (1 - (v - oLo) / oSpan) * (plotB - plotT);
+      const segs = []; let seg = [];
+      for (const pt of pts) {
+        if (!pt) { if (seg.length > 1) segs.push(seg); seg = []; continue; }
+        seg.push(`${xOf(pt.i).toFixed(1)},${oy(pt.v).toFixed(1)}`);
+      }
+      if (seg.length > 1) segs.push(seg);
+      const label = compareData.mode === 'difference'
+        ? `差值 ${compareData.primary.symbol}−${compareData.secondary.symbol}（独立轴）`
+        : `${compareData.secondary.symbol} 归一化（基期 ${compareData.base.date}=100，独立轴）`;
+      overlaySvg = segs.map((sg) => `<polyline points="${sg.join(' ')}" fill="none" stroke="#F5C97B" stroke-width="1.6" stroke-linejoin="round"/>`).join('')
+        + `<text x="${plotL}" y="${plotT + 12}" fill="#F5C97B" font-family="Spline Sans Mono, monospace" font-size="10">${esc(label)}</text>`;
+    }
   }
   box.innerHTML = `<div class="chart-svg-wrap"><svg id="market-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(k.name)} ${esc(k.symbol)} K 线图">
     ${grid}
-    ${maLine(5)}${maLine(10)}
+    ${(view.market.ma || []).map((n) => maLine(n)).join('')}
     <g>${candles}</g>
+    ${overlaySvg}
     ${markers.join('')}
     <g id="chart-crosshair" style="display:none"><line id="cross-x" x1="0" y1="${plotT}" x2="0" y2="${volBot}" stroke="#A5B0FF" stroke-opacity=".55" stroke-width="1"/><line id="cross-y" x1="${plotL}" y1="0" x2="${plotR}" y2="0" stroke="#A5B0FF" stroke-opacity=".35" stroke-width="1"/></g>
     ${labels.join('')}
-    <text x="${plotL}" y="${H - 10}" fill="#A0A3B5" font-family="Spline Sans Mono, monospace" font-size="10">MA5 / MA10</text>
+    <text x="${plotL}" y="${H - 10}" fill="#A0A3B5" font-family="Spline Sans Mono, monospace" font-size="10">${esc((view.market.ma || []).map((n) => `MA${n}`).join(' / '))}${visible[visible.length - 1]?.incomplete ? ' · 末根未完结' : ''}</text>
   </svg><div id="chart-hover" class="chart-hover" hidden></div></div>`;
   chartGeo = { bars, w, W, H, plotL, plotR, plotT, plotB, volTop, volBot, xOf, step, n };
   updateChartFoot();
@@ -1062,10 +1213,18 @@ function bindChartInteractions() {
     const c = $('chart-crosshair'); if (c) c.style.display = '';
     const lx = $('cross-x'), ly = $('cross-y');
     if (lx) { lx.setAttribute('x1', cx); lx.setAttribute('x2', cx); }
-    if (ly) { ly.setAttribute('y1', 0); ly.setAttribute('y2', chartGeo.volBot); }
+    const rect0 = svg.getBoundingClientRect();
+    const ySvg = clientY !== undefined ? ((clientY - rect0.top) / rect0.height) * chartGeo.H : chartGeo.plotT;
+    if (ly) { ly.setAttribute('y1', ySvg); ly.setAttribute('y2', ySvg); }
     const rect = svg.getBoundingClientRect();
     const leftPx = Math.min(rect.width - 190, Math.max(8, (cx / chartGeo.W) * rect.width + 12));
-    hover.innerHTML = `<b>${esc(b.date)}</b>  开 ${fmtNum(b.open)}  高 ${fmtNum(b.high)}<br>低 ${fmtNum(b.low)}  收 ${fmtNum(b.close)}  量 ${fmtNum(b.volume, 0)}`;
+    const crow = compareRowFor(b);
+    const ctext = compareData?.ok
+      ? (crow && crow.secondary_close !== null
+        ? `<br>对照 ${esc(compareData.secondary.symbol)} 收 ${fmtNum(crow.secondary_close)}  指数 ${fmtNum(crow.secondary_index)}${crow.difference !== null ? `  差值 ${fmtNum(crow.difference)}` : ''}`
+        : `<br>对照 ${esc(compareData.secondary.symbol)}：该时间无数据（留空）`)
+      : '';
+    hover.innerHTML = `<b>${esc(b.time || b.date)}</b>${b.incomplete ? '（未完结）' : ''}  开 ${fmtNum(b.open)}  高 ${fmtNum(b.high)}<br>低 ${fmtNum(b.low)}  收 ${fmtNum(b.close)}  量 ${fmtNum(b.volume, 0)}${ctext}`;
     hover.style.left = `${leftPx}px`;
     hover.style.top = '12px';
     hover.hidden = false;
@@ -1088,6 +1247,11 @@ function bindChartInteractions() {
   svg.addEventListener('mouseleave', () => {
     const c = $('chart-crosshair'); if (c) c.style.display = 'none';
     if (hover) hover.hidden = true;
+  });
+  svg.addEventListener('click', (e) => {
+    const marker = e.target.closest?.('[data-event-id]');
+    if (marker) { e.stopPropagation(); openNewsFromAnywhere(marker.dataset.eventId); return; }
+    showHover(e.clientX, e.clientY);  // 点击固定选中 K 线信息
   });
   svg.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
@@ -1132,17 +1296,197 @@ function syncChartRef() {
   }
   const w = clampMarketWindow(k.bars);
   const first = k.bars[w.start], last = k.bars[w.end];
+  const visibleBars = k.bars.slice(w.start, w.end + 1);
   const ref = {
-    key: `chart:${k.vt_symbol || k.symbol}:${k.interval}`,
+    key: `chart:${k.vt_symbol || k.symbol}:${k.interval}:${first.time || first.date}:${last.time || last.date}`,
     kind: 'chart', symbol: k.vt_symbol || k.symbol, interval: k.interval,
+    identity: k.identity || { symbol: k.symbol, exchange: k.exchange, market: k.market, name: k.name },
     title: `${k.name || k.symbol} ${k.symbol} · ${k.interval_label || k.interval}`,
     period: k.interval_label || k.interval,
-    start: first.date, end: last.date,
-    visible_range: `${first.date} ~ ${last.date}`,
+    start: first.time || first.date, end: last.time || last.date,
+    visible_range: `${first.date} ~ ${last.date}（${visibleBars.length} 根）`,
+    timezone: k.timezone || 'Asia/Shanghai',
+    price_caliber: k.price_caliber || { adjust: k.adjust || '', unit: k.unit || '', channel: k.source || '' },
+    adjust: k.adjust || '', data_version: k.data_version ?? null, digest: k.digest || '',
+    snapshot: {
+      count: visibleBars.length, open: first.open, close: last.close,
+      high: Math.max(...visibleBars.map((b) => b.high)), low: Math.min(...visibleBars.map((b) => b.low)),
+      volume: visibleBars.reduce((a, b) => a + (b.volume || 0), 0),
+      first_date: first.date, last_date: last.date,
+    },
     source: k.source_label || k.source || '本地数据湖',
     unit: k.unit || '',
+    compare: compareData?.ok ? compareData.reference : null,
   };
   setAutoRef('market', ref);
+}
+
+
+// ---- 自选增删排序 / 搜索添加 / 指标开关 / 引用快照（0.4.5）----
+async function watchlistAction(action, symbol, direction) {
+  try {
+    await api('/api/watchlist', { method: 'POST', body: { action, symbol, direction } });
+    klineCache.clear();
+    await loadWorkspace({ fresh: true });
+    if (activeTab === 'market') renderMarketScreen();
+    return true;
+  } catch (e) { toast(`自选操作失败：${e.message}`, 'error'); return false; }
+}
+function openAddWatchDrawer() {
+  $('drawer-title').textContent = '添加自选';
+  $('drawer-body').innerHTML = `
+    <div class="muted small">按代码或中文名搜索，主连与具体月份可并列添加；未取过数据也会保留所选标的，图表页给出直接获取命令。</div>
+    <label class="search-box" for="instrument-search"><input id="instrument-search" type="search" placeholder="如 豆粕 / M0 / M2609 / 原油 / 600519" aria-label="搜索品种" autocomplete="off"></label>
+    <div id="instrument-results" class="instrument-results"><div class="list-empty">输入后自动搜索本地品种注册表（离线可用）。</div></div>`;
+  $('drawer').hidden = false; $('drawer-backdrop').hidden = false;
+  const input = $('instrument-search');
+  const run = debounce(async () => {
+    const q = input.value.trim();
+    const box = $('instrument-results');
+    if (!box) return;
+    if (!q) { box.innerHTML = '<div class="list-empty">输入后自动搜索。</div>'; return; }
+    try {
+      const data = await api(`/api/instruments?q=${encodeURIComponent(q)}`);
+      const hits = data.instruments || [];
+      box.innerHTML = hits.length ? hits.map((h) => `
+        <div class="instrument-row">
+          <div><b>${esc(h.name || h.symbol)}</b> <span class="watch-code">${esc(h.symbol)} · ${esc(h.exchange)}${h.is_continuous ? ' · 主连' : ''}${h.has_local_data ? ' · 本地已有数据' : ' · 未取数'}</span></div>
+          <button type="button" class="pill-btn" data-add-instrument="${esc(h.add_code || h.symbol)}" ${h.in_watchlist ? 'disabled' : ''}>${h.in_watchlist ? '已在自选' : '加入自选'}</button>
+        </div>`).join('') : '<div class="list-empty">注册表里没有这个品种；具体合约请写全代码，如 M2609。</div>';
+      box.querySelectorAll('[data-add-instrument]').forEach((btn) => btn.addEventListener('click', async () => {
+        if (await watchlistAction('add', btn.dataset.addInstrument)) {
+          toast(`已加入自选：${btn.dataset.addInstrument}`);
+          view.market.symbol = btn.dataset.addInstrument.split(':').pop();
+          closeGenericDrawer();
+          await ensureKlineForMarket();
+        }
+      }));
+    } catch (e) { box.innerHTML = `<div class="list-empty">搜索失败：${esc(e.message)}</div>`; }
+  }, 250);
+  input.addEventListener('input', run);
+  input.focus();
+}
+
+// ---- 0.6.1 叠加比较：另一条本地序列同周期对照，缺口留空不前填 ----
+async function refreshCompare(token = klineToken) {
+  const overlay = view.market.overlay;
+  if (!overlay?.symbol || !klineData?.bars?.length) { compareData = null; return; }
+  if (String(overlay.symbol).toUpperCase() === String(klineData.symbol).toUpperCase()) {
+    compareData = { ok: false, reason: '对照序列与当前标的相同，已忽略叠加。' };
+    return;
+  }
+  try {
+    const q = new URLSearchParams({ primary: klineData.vt_symbol || klineData.symbol,
+      secondary: overlay.symbol, interval: view.market.period || 'd',
+      limit: '2000', mode: overlay.mode || 'normalized' });
+    const data = await api(`/api/compare?${q.toString()}`);
+    if (token !== klineToken) return;
+    compareData = data;
+    if (!data.ok) toast(`叠加比较未生成：${data.reason || '未知原因'}${data.fetch_command ? ` 获取路径：${data.fetch_command}` : ''}`, 'error');
+  } catch (e) {
+    if (token === klineToken) compareData = { ok: false, reason: e.message };
+  }
+}
+function compareRowFor(bar) {
+  if (!compareData?.ok || !bar) return null;
+  const key = ['d', 'w', 'm'].includes(compareData.interval) ? bar.date : (bar.time || '').slice(0, 16);
+  return (compareData.rows || []).find((r) => r.time === key) || null;
+}
+function openOverlayDrawer() {
+  $('drawer-title').textContent = '叠加比较';
+  const overlay = view.market.overlay;
+  const cur = compareData?.ok
+    ? `<div class="muted small">当前对照：${esc(compareData.primary.vt_symbol)} vs ${esc(compareData.secondary.vt_symbol)} · ${esc(compareData.mode === 'difference' ? '差值' : '归一化指数')} · 基期 ${esc(compareData.base.date)}（=100）<br>${esc(compareData.formula)}<br>${esc(compareData.alignment_label)}；共同时间 ${compareData.gaps.common}，主缺口 ${compareData.gaps.primary_missing}，对照缺口 ${compareData.gaps.secondary_missing}。叠加线用独立纵轴，只看形态与相对变化。</div>`
+    : (overlay ? `<div class="muted small">对照未生成：${esc(compareData?.reason || '读取中…')}</div>` : '');
+  $('drawer-body').innerHTML = `
+    <div class="muted small">在当前图上叠加另一条本地序列。按原始时间精确对齐，休市/错时/缺口保留空白，不前填；切换周期后同周期重新计算，引用保留基期与两边数据版本。</div>
+    ${cur}
+    <label class="check-row"><input type="radio" name="compare-mode" value="normalized" ${(overlay?.mode || 'normalized') === 'normalized' ? 'checked' : ''}> 归一化指数（基期=100，不同单位可比）</label>
+    <label class="check-row"><input type="radio" name="compare-mode" value="difference" ${overlay?.mode === 'difference' ? 'checked' : ''}> 差值（主−对照；同单位/同币种/同口径才开放，缺单位拒绝）</label>
+    <label class="search-box" for="overlay-search"><input id="overlay-search" type="search" placeholder="搜索对照品种，如 豆粕 / RM0 / M2609" aria-label="搜索对照品种" autocomplete="off"></label>
+    <div id="overlay-results" class="instrument-results"><div class="list-empty">输入后自动搜索本地品种注册表；对照只读本地已有数据，缺数据会给出获取命令。</div></div>
+    <div class="drawer-actions">
+      ${compareData?.ok ? '<button id="overlay-export" class="pill-btn" type="button">导出对照 CSV</button>' : ''}
+      ${overlay ? '<button id="overlay-remove" class="pill-btn" type="button">移除叠加</button>' : ''}
+    </div>
+    <div class="muted small">基差/期限结构/内外盘专用计算暂缓：需现货规格、地点、合约月、汇率时点与费用假设等依据，当前无反复使用证据；先用差值/归一化复算。</div>`;
+  $('drawer').hidden = false; $('drawer-backdrop').hidden = false;
+  const input = $('overlay-search');
+  const run = debounce(async () => {
+    const q = input.value.trim();
+    const box = $('overlay-results');
+    if (!q || !box) return;
+    try {
+      const data = await api(`/api/instruments?q=${encodeURIComponent(q)}`);
+      const hits = data.instruments || [];
+      box.innerHTML = hits.length ? hits.map((h) => `
+        <div class="instrument-row">
+          <div><b>${esc(h.name || h.symbol)}</b> <span class="watch-code">${esc(h.symbol)} · ${esc(h.exchange)}${h.has_local_data ? ' · 本地已有数据' : ' · 未取数'}</span></div>
+          <button type="button" class="pill-btn" data-overlay-symbol="${esc(h.add_code || h.symbol)}">叠加对照</button>
+        </div>`).join('') : '<div class="list-empty">注册表里没有这个品种；具体合约请写全代码。</div>';
+      box.querySelectorAll('[data-overlay-symbol]').forEach((btn) => btn.addEventListener('click', async () => {
+        const mode = document.querySelector('input[name="compare-mode"]:checked')?.value || 'normalized';
+        view.market.overlay = { symbol: btn.dataset.overlaySymbol, mode };
+        closeGenericDrawer();
+        await refreshCompare();
+        renderMarketScreen(); syncChartRef();
+        if (compareData?.ok) toast(`已叠加 ${compareData.secondary.vt_symbol}（基期 ${compareData.base.date}=100）`);
+      }));
+    } catch (e) { box.innerHTML = `<div class="list-empty">搜索失败：${esc(e.message)}</div>`; }
+  }, 250);
+  input.addEventListener('input', run);
+  input.focus();
+  $('overlay-remove')?.addEventListener('click', () => {
+    view.market.overlay = null; compareData = null;
+    closeGenericDrawer(); renderMarketScreen(); syncChartRef();
+  });
+  $('overlay-export')?.addEventListener('click', () => {
+    const blob = new Blob([compareData.csv || ''], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `compare-${compareData.primary.symbol}-${compareData.secondary.symbol}-${compareData.interval}.csv`;
+    a.click(); URL.revokeObjectURL(a.href);
+  });
+}
+function openDerivedDrawer() {
+  $('drawer-title').textContent = '衍生分析';
+  const body = compareData?.ok
+    ? `<div class="muted small">当前可复算计算（输入、公式与样本都在对照里）：<br>${esc(compareData.formula)}<br>基期 ${esc(compareData.base.date)}：主 ${fmtNum(compareData.base.primary_close)} / 对照 ${fmtNum(compareData.base.secondary_close)}；最新共同时间差值与指数见图表悬停与导出 CSV，可逐行手算核对。</div>`
+    : '<div class="muted small">先在“叠加比较”里选一条对照序列，差值/归一化的输入、公式与逐行样本会在这里和导出 CSV 中给出。</div>';
+  $('drawer-body').innerHTML = `${body}
+    <div class="muted small">基差（需现货规格、地点、合约月与正负约定）、期限结构（需各实际合约序列）、内外盘折算（需币种、汇率时点、计量与费用假设）暂缓：当前没有这些依据参数，也没有反复使用的证据；没有依据的参数留空，不虚构。出现反复使用的具体计算后再评审开放对应入口。</div>`;
+  $('drawer').hidden = false; $('drawer-backdrop').hidden = false;
+}
+function openIndicatorDrawer() {
+  $('drawer-title').textContent = '指标';
+  const opts = [5, 10, 20, 60];
+  $('drawer-body').innerHTML = `
+    <div class="muted small">均线按需开启；样本不足的位置保留空白，不向前填充。</div>
+    ${opts.map((n) => `<label class="check-row"><input type="checkbox" data-ma="${n}" ${(view.market.ma || []).includes(n) ? 'checked' : ''}> MA${n}</label>`).join('')}`;
+  $('drawer').hidden = false; $('drawer-backdrop').hidden = false;
+  $('drawer-body').querySelectorAll('[data-ma]').forEach((cb) => cb.addEventListener('change', () => {
+    const n = Number(cb.dataset.ma);
+    view.market.ma = cb.checked ? [...new Set([...(view.market.ma || []), n])].sort((a, b) => a - b)
+      : (view.market.ma || []).filter((x) => x !== n);
+    if (klineData?.bars?.length) drawMarketChart(klineData);
+  }));
+}
+function openChartRefDrawer(key) {
+  const r = refs.find((x) => x.key === key);
+  if (!r) return;
+  const snap = r.snapshot || {};
+  $('drawer-title').textContent = '图表引用 · 当时快照';
+  $('drawer-body').innerHTML = `
+    <div><b>${esc(r.title || '')}</b></div>
+    <div class="muted small">可见区间 ${esc(r.visible_range || '')} · 时区 ${esc(r.timezone || 'Asia/Shanghai')} · 数据版本 ${r.data_version ?? '未知'}</div>
+    <div class="muted small">价格口径：${esc(JSON.stringify(r.price_caliber || {}))}</div>
+    <div class="muted small">快照：${snap.count ?? '-'} 根，开 ${fmtNum(snap.open)} 高 ${fmtNum(snap.high)} 低 ${fmtNum(snap.low)} 收 ${fmtNum(snap.close)} 量 ${fmtNum(snap.volume, 0)}</div>
+    <div class="drawer-actions"><button id="ref-back-to-chart" class="primary-btn" type="button">返回原图</button></div>`;
+  $('drawer').hidden = false; $('drawer-backdrop').hidden = false;
+  $('ref-back-to-chart').addEventListener('click', () => {
+    closeGenericDrawer();
+    openMarket(r.symbol, r.interval, { attach: false, range: { start: r.start, end: r.end } });
+  });
 }
 
 // ---------------- research screen ----------------
@@ -1211,7 +1555,7 @@ function renderOverview() {
       <button type="button" class="news-row-btn" data-open-news="${esc(n.id)}">
         <span class="news-row-main"><span class="news-row-time">${esc(fmtClock(n.published_at || n.first_seen_at))}</span><span class="news-row-title">${esc(n.title || n.id)}</span></span>
         <span class="news-row-source">${esc(n.source || '')}${n.simulated ? ' · 样例' : ''}</span>
-      </button>`).join('')}</div>` : `<div class="panel empty-panel">${latest ? '暂无更多重要新闻（首条变化已按原文去重，不重复展示同一原件）。' : '暂无重要新闻。'}</div>`;
+      </button>`).join('')}</div>` : `<div class="panel empty-panel">${latest ? '暂无关注事件的新材料（研究页只放关注相关更新，不凑数重复推荐）。' : '暂无重要新闻。'}</div>`;
   box.innerHTML = `<div class="research-overview">
     <section class="panel latest-panel" aria-labelledby="latest-heading">
       <div class="latest-head">
@@ -1260,6 +1604,7 @@ async function openNewsFromAnywhere(id) {
 function openResearchDrawer() {
   view.research.drawerOpen = true;
   renderResearchDrawer();
+  loadResearchRecords();
   $('research-drawer').hidden = false;
   $('drawer-backdrop-2').hidden = false;
   $('drawer-backdrop-2').style.display = 'block';
@@ -1269,9 +1614,196 @@ function closeResearchDrawer() {
   const d = $('research-drawer'); if (d) d.hidden = true;
   const b = $('drawer-backdrop-2'); if (b) { b.hidden = true; b.style.display = 'none'; }
 }
+async function loadResearchRecords() {
+  const kw = $('record-search')?.value?.trim() || '';
+  const symbol = $('record-symbol')?.value?.trim() || '';
+  const topic = $('record-topic')?.value?.trim() || '';
+  const date = $('record-date')?.value || '';
+  try {
+    const out = await api('/api/research', { method: 'POST', body: {
+      action: 'search', keyword: kw, symbol, topic, start: date || undefined } });
+    recordRows = out.records || [];
+  } catch (e) { recordRows = []; toast(`研究记录查找失败：${e.message}`, 'error'); }
+  try {
+    const out = await api('/api/tracking', { method: 'POST', body: { action: 'list' } });
+    trackingRows = out.trackings || [];
+    const sout = await api('/api/tracking', { method: 'POST', body: { action: 'schedule_list' } });
+    scheduleRows = Object.fromEntries((sout.schedules || []).map((x) => [x.tracking_id, x]));
+    alertsHome = await api('/api/tracking', { method: 'POST', body: { action: 'alerts_home' } });
+  } catch (e) { trackingRows = []; scheduleRows = {}; alertsHome = null; }
+  renderResearchDrawer();
+}
+async function scheduleTracking(id, action, extra = {}) {
+  try {
+    const out = await api('/api/tracking', { method: 'POST', body: { action, id, ...extra } });
+    const sch = out.schedule || {};
+    toast(sch.enabled ? '定时检查已启用（关闭工作台也能更新）'
+      : (sch.note || '定时计划已更新，手动检查仍可用'));
+    loadResearchRecords();
+  } catch (e) { toast(`定时计划操作失败：${e.message}`, 'error'); }
+}
+async function checkTrackingOnce(id) {
+  try {
+    const out = await api('/api/tracking', { method: 'POST', body: { action: 'check', id } });
+    const c = out.check || {};
+    toast(c.new_count ? `检查完成：新增 ${c.new_count} 条` : '检查完成：无新增材料');
+    loadResearchRecords();
+  } catch (e) { toast(`检查失败：${e.message}`, 'error'); }
+}
+
+async function alertAction(action, alertId, extra = {}) {
+  try {
+    await api('/api/tracking', { method: 'POST',
+      body: { action, alert_id: alertId, ...extra } });
+    loadResearchRecords();
+  } catch (e) { toast(`提醒操作失败：${e.message}`, 'error'); }
+}
+async function startHistoryReview(t) {
+  const kw = window.prompt('相似案例关键词（空格分隔，先冻结候选再展开后续）', '');
+  if (kw === null) return;
+  try {
+    const out = await api('/api/tracking', { method: 'POST', body: {
+      action: 'history_start', question: t.question, tracking_id: t.id,
+      keywords: kw.split(/\s+/).filter(Boolean),
+      symbols: (t.objects || []).filter((o) => o.type === 'symbol').map((o) => o.id),
+      topics: (t.objects || []).filter((o) => o.type === 'topic').map((o) => o.id) } });
+    historyReview = out.review;
+    if (!historyReview.candidates?.length) toast('没有适合的相似案例（返回空，不硬凑）');
+  } catch (e) { toast(`相似案例查找失败：${e.message}`, 'error'); }
+  renderResearchDrawer();
+}
+async function historyAction(action, extra = {}) {
+  try {
+    const out = await api('/api/tracking', { method: 'POST',
+      body: { action, review_id: historyReview?.id, ...extra } });
+    if (out.review) historyReview = out.review;
+    else if (historyReview) {
+      const d = await api('/api/tracking', { method: 'POST', body: {
+        action: historyReview.revealed_at ? 'history_reveal' : 'history_detail',
+        review_id: historyReview.id } });
+      historyReview = d.review;
+    }
+  } catch (e) { toast(`历史对照操作失败：${e.message}`, 'error'); }
+  renderResearchDrawer();
+}
+function renderHistoryReview() {
+  const el = $('history-review');
+  if (!el) return;
+  if (!historyReview) { el.innerHTML = ''; return; }
+  const revealed = Boolean(historyReview.revealed_at);
+  const items = (historyReview.candidates || []).map((c) => {
+    const judg = (c.then?.judgments || []).map((j) => j.text).join('；');
+    const out = c.subsequent?.price_outcome;
+    const later = revealed
+      ? `后续：${(c.subsequent?.materials || []).map((m) => m.title).join('；') || '无'}`
+        + (out ? (out.comparable ? ` · 同合约 ${out.contract} ${out.return_pct}%`
+          : ` · 不可比：${out.incomparable_reason}`) : '')
+      : '后续未展开（候选与当时证据已冻结）';
+    const meta = [c.anchor_at ? `当时 ${fmtShort(c.anchor_at)}` : '',
+      c.comparability, judg ? `当时判断：${judg}` : '', later,
+      c.excluded ? '已排除' : ''].filter(Boolean).join(' · ');
+    return `<div class="record-item"><span class="record-title"><span class="badge-sim" style="margin-right:6px">相似案例</span>${esc(c.title)}</span>
+      <span class="session-meta">${esc(meta)}</span>
+      <button class="text-btn" type="button" data-history-exclude="${esc(c.id)}">${c.excluded ? '恢复' : '排除'}</button></div>`;
+  }).join('');
+  el.innerHTML = `<h4>相似案例对照（比较时点 ${esc(fmtShort(historyReview.comparison_at))}）</h4>`
+    + (items || '<div class="record-item">没有适合案例</div>')
+    + (revealed ? '' : '<button class="text-btn" type="button" data-history-reveal="1">展开后续走势</button>');
+  el.querySelectorAll('[data-history-exclude]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const c = historyReview.candidates.find((x) => x.id === b.dataset.historyExclude);
+      historyAction('history_exclude', { candidate_id: b.dataset.historyExclude,
+        excluded: !c?.excluded });
+    }));
+  el.querySelector('[data-history-reveal]')?.addEventListener('click',
+    () => historyAction('history_reveal'));
+}
+function renderAlertsHome() {
+  const el = $('alerts-home');
+  if (!el) return;
+  const groups = (alertsHome?.groups || []).filter((g) => g.alerts?.length
+    || g.state === 'source_failed' || g.state === 'market_not_updated');
+  if (!groups.length) { el.innerHTML = ''; return; }
+  const featuredId = alertsHome.featured?.id;
+  const alertHtml = (a, featured) => {
+    const meta = [a.question, a.source,
+      a.published_at ? `公开 ${fmtShort(a.published_at)}` : '',
+      a.received_at ? `收到 ${fmtShort(a.received_at)}` : '',
+      a.last_judgment ? `当时判断：${a.last_judgment.text}` : '',
+      a.model_verdict_label ? `模型：${a.model_verdict_label}` : '',
+    ].filter(Boolean).join(' · ');
+    const until = new Date(Date.now() + 86400000).toISOString();
+    return `<div class="record-item"><span class="record-title"><span class="badge-sim" style="margin-right:6px">${featured ? '最值得注意' : '变化'}</span>${esc(a.headline)}</span>
+      <span class="session-meta">${esc(meta)}</span>
+      <button class="text-btn" type="button" data-alert-read="${esc(a.id)}">已读</button>
+      <button class="text-btn" type="button" data-alert-snooze="${esc(a.id)}" data-until="${esc(until)}">稍后看</button>
+      <button class="text-btn" type="button" data-alert-mute="${esc(a.id)}">静音</button>
+      <button class="text-btn" type="button" data-alert-unlink="${esc(a.id)}">解除关联</button></div>`;
+  };
+  el.innerHTML = '<h4>上次查看以来的变化</h4>' + groups.map((g) => {
+    const head = g.alerts?.length ? '' :
+      `<div class="record-item"><span class="record-title">${esc(g.question)}</span><span class="session-meta">${esc(g.state_label)}</span></div>`;
+    return head + (g.alerts || []).map((a) => alertHtml(a, a.id === featuredId)).join('');
+  }).join('');
+  el.querySelectorAll('[data-alert-read]').forEach((b) =>
+    b.addEventListener('click', () => alertAction('alert_read', b.dataset.alertRead)));
+  el.querySelectorAll('[data-alert-snooze]').forEach((b) =>
+    b.addEventListener('click', () => alertAction('alert_snooze', b.dataset.alertSnooze, { until: b.dataset.until })));
+  el.querySelectorAll('[data-alert-mute]').forEach((b) =>
+    b.addEventListener('click', () => alertAction('alert_mute', b.dataset.alertMute, { scope: 'stable' })));
+  el.querySelectorAll('[data-alert-unlink]').forEach((b) =>
+    b.addEventListener('click', () => alertAction('alert_unlink', b.dataset.alertUnlink)));
+}
 function renderResearchDrawer() {
+  renderAlertsHome();
+  renderHistoryReview();
   const sl = $('session-list');
   const rl = $('research-records');
+  const tl = $('tracking-list');
+  if (tl) {
+    tl.innerHTML = trackingRows.length ? '<h4>持续追踪（手动 / 定时检查）</h4>' + trackingRows.map((t) => {
+      const sch = scheduleRows[t.id] || {};
+      const freq = sch.frequency === 'daily' ? `每日 ${sch.time_of_day || ''}`
+        : sch.frequency === 'weekly' ? `每周 ${sch.time_of_day || ''}` : '手动';
+      const plan = sch.enabled ? `定时 ${freq} ${sch.timezone || ''} · 下次 ${fmtShort(sch.next_run_at)}`
+        : sch.paused ? `定时已暂停（${freq}）`
+        : sch.frequency && sch.frequency !== 'manual' ? `定时未启用（${sch.scheduler_status || ''}），保留手动`
+        : '手动检查';
+      const gaps = (sch.gaps || []).length ? `缺口 ${(sch.gaps || []).map((g) => g.display).join('；')}` : '';
+      const affected = (sch.affected_sources || []).length
+        ? `来源停用：${(sch.affected_sources || []).map((x) => `${x.key}（${x.reason}）`).join('；')}` : '';
+      const meta = [t.status, (t.objects || []).map((o) => o.id).join('/'),
+        (t.sources || []).map((x) => x.key).join('/'), plan,
+        t.last_success_fetch_at ? `上次成功 ${fmtShort(t.last_success_fetch_at)}` : '未检查',
+        `材料 ${(t.materials || []).length}`, gaps, affected].filter(Boolean).join(' · ');
+      const btn = t.status === 'active'
+        ? `<button class="text-btn" type="button" data-check-tracking="${esc(t.id)}">立即检查</button>` : '';
+      const schBtn = t.status !== 'active' ? ''
+        : sch.enabled ? `<button class="text-btn" type="button" data-schedule-pause="${esc(t.id)}">暂停定时</button>`
+        : sch.paused ? `<button class="text-btn" type="button" data-schedule-resume="${esc(t.id)}">恢复定时</button>`
+        : `<button class="text-btn" type="button" data-schedule-daily="${esc(t.id)}">启用每日定时</button>`;
+      return `<div class="record-item"><span class="record-title"><span class="badge-sim" style="margin-right:6px">追踪</span>${esc(t.question || t.id)}</span>
+        <span class="session-meta">${esc(meta)}</span>${btn}${schBtn}<button class="text-btn" type="button" data-history-tracking="${esc(t.id)}">相似案例</button></div>`;
+    }).join('') : '';
+    tl.querySelectorAll('[data-check-tracking]').forEach((b) =>
+      b.addEventListener('click', () => checkTrackingOnce(b.dataset.checkTracking)));
+    tl.querySelectorAll('[data-history-tracking]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const t = trackingRows.find((x) => x.id === b.dataset.historyTracking);
+        if (t) startHistoryReview(t);
+      }));
+    tl.querySelectorAll('[data-schedule-pause]').forEach((b) =>
+      b.addEventListener('click', () => scheduleTracking(b.dataset.schedulePause, 'schedule_pause')));
+    tl.querySelectorAll('[data-schedule-resume]').forEach((b) =>
+      b.addEventListener('click', () => scheduleTracking(b.dataset.scheduleResume, 'schedule_resume')));
+    tl.querySelectorAll('[data-schedule-daily]').forEach((b) =>
+      b.addEventListener('click', () => {
+        if (window.confirm('明确确认长期更新：每天 09:00（Asia/Shanghai）由系统计划任务定时检查，关闭工作台也能更新。继续？')) {
+          scheduleTracking(b.dataset.scheduleDaily, 'schedule_set',
+            { frequency: 'daily', time_of_day: '09:00', timezone: 'Asia/Shanghai', confirm: true });
+        }
+      }));
+  }
   if (sl) {
     if (!sessions.length) sl.innerHTML = '<div class="list-empty">暂无 Pi 会话</div>';
     else sl.innerHTML = sessions.map((s) => {
@@ -1287,23 +1819,89 @@ function renderResearchDrawer() {
   }
   if (rl) {
     const rec = workspace?.overview?.records || {};
+    const questions = recordRows.length ? recordRows : (rec.questions || []);
     const theses = rec.theses || [], events = rec.events || [];
-    if (!theses.length && !events.length) { rl.innerHTML = '<div class="list-empty">暂无长期研究记录（研究库为空）</div>'; return; }
+    if (!questions.length && !theses.length && !events.length) {
+      rl.innerHTML = '<div class="list-empty">暂无长期研究记录（提问或记下判断后会出现在这里）</div>'; return;
+    }
+    const qHtml = questions.map((q) => {
+      const j = (q.judgments || []).slice(-1)[0];
+      const meta = [q.symbol, q.topic, q.status, q.last_opened_at ? `上次打开 ${fmtShort(q.last_opened_at)}` : fmtShort(q.updated_at),
+        (q.materials || []).length ? `关联资料 ${(q.materials || []).length}` : ''].filter(Boolean).join(' · ');
+      return `<button type="button" class="record-item" data-open-record="${esc(q.id)}">
+        <span class="record-title"><span class="badge-sim" style="margin-right:6px">问题</span>${esc(q.question || q.id)}</span>
+        <span class="session-meta">${esc(meta)}${j ? ` · 用户原话：${esc(j.text)}` : ''}</span>
+      </button>`;
+    }).join('');
     const rows = [];
     for (const t of theses) rows.push({ kind: '观点', title: t.title || t.id, meta: `${t.symbol || ''}${t.topic ? ` · ${t.topic}` : ''} · ${t.status || ''} · ${fmtShort(t.updated_at)}`, data: t });
     for (const e of events) rows.push({ kind: '事件', title: e.title || e.id, meta: `${e.status || ''} · ${fmtShort(e.updated_at)}`, data: e });
-    rl.innerHTML = rows.map((r, i) => `<button type="button" class="record-item" data-record-index="${i}">
+    rl.innerHTML = qHtml + rows.map((r, i) => `<button type="button" class="record-item" data-record-index="${i}">
       <span class="record-title"><span class="badge-sim" style="margin-right:6px">${esc(r.kind)}</span>${esc(r.title)}</span>
       <span class="session-meta">${esc(r.meta)}</span>
     </button>`).join('');
+    rl.querySelectorAll('[data-open-record]').forEach((btn) => btn.addEventListener('click', () => openQuestionRecord(btn.dataset.openRecord)));
     rl.querySelectorAll('[data-record-index]').forEach((btn) => btn.addEventListener('click', () => openRecordDrawer(rows[Number(btn.dataset.recordIndex)])));
   }
+}
+async function openQuestionRecord(id) {
+  try {
+    const out = await api('/api/research', { method: 'POST', body: { action: 'open', id } });
+    const r = out.record || {};
+    currentQuestionId = r.id;
+    $('drawer-title').textContent = `研究记录 · ${r.id}`;
+    const cits = (r.citations || []).map((c) => {
+      const rng = c.data_range?.visible_range || c.data_range?.period || '';
+      const target = c.target?.tab === 'market'
+        ? `<button class="text-btn" type="button" data-open-symbol="${esc(c.target.symbol || '')}">打开图表</button>`
+        : c.target?.material_id ? `<button class="text-btn" type="button" data-open-material="${esc(c.target.material_id)}">打开原文</button>` : '';
+      return `<div class="record-citation"><b>${esc(c.title)}</b>
+        <span class="badge-sim">${esc(c.author_label || '原始事实')}</span>
+        <div class="muted small">来源 ID ${esc(c.source_id || '')} · 原始版本 ${esc(c.source_version || '')} · 可见时间 ${esc(fmtShort(c.visible_at) || c.visible_at || '')}${rng ? ` · 区间 ${esc(rng)}` : ''} · ${esc(c.evidence_label || '')}${c.original_missing ? ' · 原件失效，展示快照' : ''}</div>
+        <p>${esc((c.display_text || '（缺少证据）').slice(0, 600))}</p>${target}</div>`;
+    }).join('');
+    const judgments = (r.judgments || []).map((j) =>
+      `<p><span class="badge-sim">${esc(j.author_label || '用户原话')}</span> v${j.version} ${esc(j.text)}</p>`).join('');
+    $('drawer-body').innerHTML = `
+      <h3>${esc(r.question || '')}</h3>
+      <p class="muted small">${esc([r.symbol, r.topic, r.status, r.last_opened_at ? `上次打开 ${fmtShort(r.last_opened_at)}` : ''].filter(Boolean).join(' · '))}</p>
+      ${r.conclusion ? `<h4>模型推断</h4><p>${esc(r.conclusion.text)}</p>` : '<p class="muted">暂无已完成结论（空回答/取消/失败不产生结论）。</p>'}
+      <h4>用户原话（判断版本）</h4>${judgments || '<p class="muted">暂无判断。</p>'}
+      <h4>原始事实（冻结引用）</h4>${cits || '<p class="muted">缺少证据：本次提问未冻结引用。</p>'}
+      <div class="drawer-actions">
+        <button class="outline-btn" type="button" id="record-save-judgment">记下这句话</button>
+        <button class="outline-btn" type="button" id="record-export">导出记录</button>
+        <button class="outline-btn" type="button" id="drawer-close-2">关闭</button>
+      </div><div id="record-export-out"></div>`;
+    showGenericDrawer();
+    $('drawer-close-2').addEventListener('click', closeGenericDrawer);
+    $('record-save-judgment').addEventListener('click', () => saveJudgmentPrompt(r.id));
+    $('record-export').addEventListener('click', async () => {
+      const exp = await api('/api/research', { method: 'POST', body: { action: 'export', id: r.id } });
+      $('record-export-out').innerHTML = `<p class="muted small">已导出：${esc(exp.path || '')}</p><pre>${esc(exp.markdown || '')}</pre>`;
+    });
+    $('drawer-body').querySelectorAll('[data-open-material]').forEach((el) => el.addEventListener('click', () => { closeGenericDrawer(); openMaterialFromCitation(el.dataset.openMaterial); }));
+    $('drawer-body').querySelectorAll('[data-open-symbol]').forEach((el) => el.addEventListener('click', () => { closeGenericDrawer(); openSymbolFromCitation(el.dataset.openSymbol); }));
+    loadResearchRecords();
+  } catch (e) { toast(`打开研究记录失败：${e.message}`, 'error'); }
+}
+async function saveJudgmentPrompt(questionId) {
+  const text = window.prompt('记下这句话（你的判断原话，修改会追加新版本）', '');
+  if (!text || !text.trim()) return;
+  try {
+    const out = await api('/api/research', { method: 'POST', body: {
+      action: 'save_judgment', id: questionId || currentQuestionId || undefined,
+      question: questionId || currentQuestionId ? undefined : text.trim(), text: text.trim() } });
+    currentQuestionId = out.judgment?.question_id || currentQuestionId;
+    toast(`已记下（v${out.judgment?.version || 1}，用户原话）`);
+    await loadWorkspace({ fresh: true }); loadResearchRecords();
+  } catch (e) { toast(`保存判断失败：${e.message}`, 'error'); }
 }
 function openRecordDrawer(record) {
   if (!record) return;
   $('drawer-title').textContent = `研究记录 · ${record.kind}`;
   const data = record.data || {};
-  $('drawer-body').innerHTML = `<div class="muted small">本地研究库只读摘要（完整版本/证据管理在 v0.4.8 接入）</div>
+  $('drawer-body').innerHTML = `<div class="muted small">本地研究库摘要（问题记录在上方按问题打开）</div>
     <table class="kv">${Object.entries(data).filter(([, v]) => v !== null && v !== undefined && v !== '').map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</td></tr>`).join('')}</table>`;
   showGenericDrawer();
 }
@@ -1399,6 +1997,12 @@ function renderContentBlocks(container, blocks, meta = {}) {
       det.innerHTML = `<summary>工具调用：${esc(part.name || 'unknown')}</summary>`;
       const pre = document.createElement('pre'); pre.textContent = JSON.stringify(part.arguments ?? {}, null, 2);
       det.appendChild(pre); container.appendChild(det);
+    } else if (part.type && !['text', 'thinking', 'toolCall', 'image'].includes(part.type)) {
+      // 未知富内容类型：显示可读文本、来源与导出入口，不丢内容
+      const div = document.createElement('div'); div.className = 'unknown-block';
+      const txt = part.text || part.content || JSON.stringify(part);
+      div.innerHTML = `<p>${esc(txt)}</p><p class="muted small">来源：${esc(part.source || '未知')} · 未知类型 ${esc(part.type)}，可在研究记录中导出</p>`;
+      container.appendChild(div); hasVisible = true;
     } else if (part.type === 'image') {
       if (part.missing || !part.dataUrl) {
         const ph = document.createElement('div');
@@ -1768,6 +2372,112 @@ async function handleFileList(files) {
   renderRefChips(); saveDraftBundle();
 }
 
+
+// ---------------- 个人来源（0.4.7）：两入口共用草稿/试取/定义 ----------------
+let sourcePayload = {};
+function openSourceDrawer(entry, prefill = {}) {
+  sourcePayload = { entry, ...prefill };
+  $('drawer-title').textContent = '添加来源';
+  $('drawer-body').innerHTML = `
+    <p>给网址、截图文字或文件即可。先定位原始出处、试取核对，验证通过才登记。</p>
+    <fieldset><legend>你想怎么用</legend>
+      <label><input type="radio" name="src-intent" value="view_once"> 看一下（仅本次使用）</label>
+      <label><input type="radio" name="src-intent" value="register" checked> 加为来源（以后还要查）</label>
+      <label><input type="radio" name="src-intent" value="track"> 每周帮我看</label>
+      <div class="banner info">未上线自动采集：「每周帮我看」只记下跟踪需求，当前仅在手动刷新/复取时检查。</div>
+    </fieldset>
+    <label>网址 <input id="src-url" type="url" placeholder="https://…（下载/RSS/接口/网页表格）" value="${esc(prefill.url || '')}"></label>
+    <label>名称 <input id="src-name" type="text" placeholder="如 港口豆粕库存"></label>
+    <label>发布方 <input id="src-publisher" type="text" placeholder="如 国家粮油信息中心"></label>
+    <label>文件（CSV/Excel） <input id="src-file" type="file" accept=".csv,.tsv,.xlsx,.xls,.txt,.json"></label>
+    <label>工作表（多表时填） <input id="src-sheet" type="text" placeholder="如 豆粕库存"></label>
+    <label>截图文字（标题/单位/表头） <textarea id="src-shot" rows="4" placeholder="没有图像识别时，把截图里的标题、单位、表头粘贴到这里；也可改贴网址或上传文件"></textarea></label>
+    <div class="drawer-actions">
+      <button class="outline-btn" type="button" id="src-preview">识别并试取</button>
+      <button class="outline-btn" type="button" id="src-once">仅本次使用</button>
+      <button class="primary-btn" type="button" id="src-save">保存来源</button>
+      <button class="outline-btn" type="button" id="src-undo" hidden>撤销登记</button>
+      <button class="outline-btn" type="button" id="drawer-close-2">关闭</button>
+    </div>
+    <div id="src-result" aria-live="polite"></div>`;
+  showGenericDrawer();
+  $('drawer-close-2').addEventListener('click', closeGenericDrawer);
+  $('src-file').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    sourcePayload.filename = file.name;
+    if (/\.xlsx?$/i.test(file.name)) {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      let bin = '';
+      buf.forEach((b) => { bin += String.fromCharCode(b); });
+      sourcePayload.content_b64 = btoa(bin);
+      delete sourcePayload.content;
+    } else {
+      sourcePayload.content = await file.text();
+      delete sourcePayload.content_b64;
+    }
+    toast(`已选择 ${file.name}，点「识别并试取」核对样本`);
+  });
+  const collect = () => ({
+    ...sourcePayload,
+    url: $('src-url').value.trim() || undefined,
+    name: $('src-name').value.trim() || undefined,
+    publisher: $('src-publisher').value.trim() || undefined,
+    sheet: $('src-sheet').value.trim() || undefined,
+    screenshot_text: $('src-shot').value.trim() || undefined,
+    intent: document.querySelector('input[name="src-intent"]:checked')?.value || 'register',
+  });
+  const renderTrial = (out) => {
+    const t = out.trial || {};
+    const stages = t.stages || {};
+    const stageText = [['recognized', '识别'], ['fetched', '实际取回'],
+      ['checked', '内容核对'], ['reusable', '可重复使用']]
+      .map(([k, label]) => `${label}：${stages[k]?.ok ? '通过' : '未通过'}`).join(' · ');
+    const table = t.table || {};
+    const preview = (table.preview || []).slice(0, 5);
+    const head = (table.fields || []).map((f) => `<th>${esc(f)}</th>`).join('');
+    const rows = preview.map((r) => `<tr>${(table.fields || []).map((f) => `<td>${esc(r[f] ?? '')}</td>`).join('')}</tr>`).join('');
+    $('src-result').innerHTML = `
+      <div class="banner ${t.verified ? 'info' : 'warning'}">${esc(t.verified ? '验证通过' : (t.reason || '未验证通过'))}</div>
+      <p>${esc(stageText)}</p>
+      <p>出处定位：${esc(t.origin?.method || '')}${t.origin?.existing_id ? `（已登记 ${esc(t.origin.existing_id)}，不重复登记）` : ''}</p>
+      ${table.unit || table.frequency ? `<p>单位：${esc(table.unit || '不明')} · 频率：${esc(table.frequency || '不明')}${table.sheets?.length ? ` · 工作表：${esc(table.sheets.join('、'))}` : ''}</p>` : ''}
+      ${(t.questions || []).map((q) => `<p>${esc(q)}</p>`).join('')}
+      ${preview.length ? `<table class="sample-table"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>` : ''}
+      ${t.proposed ? `<p>将保存：${esc(t.proposed.name)}（${esc(t.proposed.publisher || '本机文件')}，字段 ${(t.proposed.fields || []).map(esc).join('、')}，更新方式 ${esc(t.update_method || t.proposed.read_method)}）</p>` : ''}
+      ${out.note ? `<p>${esc(out.note)}</p>` : ''}`;
+  };
+  $('src-preview').addEventListener('click', async () => {
+    try { renderTrial(await api('/api/source', { method: 'POST', body: { ...collect(), action: 'preview' } })); }
+    catch (e) { toast(`试取失败：${e.message}`, 'error'); }
+  });
+  $('src-once').addEventListener('click', async () => {
+    try {
+      const out = await api('/api/source', { method: 'POST', body: { ...collect(), action: 'register', intent: 'view_once' } });
+      renderTrial(out); toast('仅本次使用，未登记来源');
+    } catch (e) { toast(`失败：${e.message}`, 'error'); }
+  });
+  $('src-save').addEventListener('click', async () => {
+    try {
+      const out = await api('/api/source', { method: 'POST', body: { ...collect(), action: 'register' } });
+      renderTrial(out);
+      if (out.saved) {
+        toast(out.created === false ? '已登记同一来源，不重复登记' : '已保存为来源，可撤销');
+        const undo = $('src-undo');
+        undo.hidden = false;
+        undo.onclick = async () => {
+          await api('/api/source', { method: 'POST', body: { action: 'undo', undo_id: out.undo_id } });
+          undo.hidden = true; toast('已撤销登记（已导入数据与快照保留）');
+          await loadWorkspace({ fresh: true });
+        };
+        await loadWorkspace({ fresh: true });
+      } else {
+        toast(out.note || '未登记', 'warning');
+      }
+    } catch (e) { toast(`保存失败：${e.message}`, 'error'); }
+  });
+}
+
 // ---------------- dialogs ----------------
 function showDialog(dialog) {
   if (!dialog) return;
@@ -1846,7 +2556,7 @@ function openSettingsDrawer() {
     <ul>
       <li>四屏共用一个草稿；切换到其他 Tab 或返回概览不会丢。</li>
       <li>草稿与引用按研究问题（Pi 会话）分别保存在本机浏览器；刷新不会把 A 问题的草稿带入 B 问题。</li>
-      <li>当前版本只离线读取本地数据；公开新闻源/持续跟踪/来源添加分别在 v0.4.6、v0.4.7 等版本接入。</li>
+      <li>新闻可手动刷新财联社快讯与 EIA 订阅（候选来源，未验证）；关注事件仅在手动刷新时检查。个人来源在数据页添加；研究记录按问题保存，清理聊天不删除已保存证据。</li>
     </ul>
     <h3>实际可用能力（工具 ${toolRows.length} · 技能 ${(cap.skills || []).length} · 旧面板命令 ${(cap.panelCommands || []).length}）</h3>
     <details><summary class="muted small">展开工具、技能与命令列表</summary>
@@ -1886,6 +2596,7 @@ function handleEvent(ev) {
       break;
     case 'user_submitted': {
       pendingUserEvent = ev;
+      if (ev.questionId) currentQuestionId = ev.questionId;
       view.research.mode = 'thread';
       if (activeTab === 'research') renderResearchScreen();
       break;
@@ -2041,13 +2752,23 @@ function wire() {
     document.querySelectorAll('[data-catalog-filter]').forEach((b) => b.classList.toggle('active', b === btn));
     renderCatalog();
   }));
-  $('add-source-btn').addEventListener('click', () => {
-    $('drawer-title').textContent = '添加来源';
-    $('drawer-body').innerHTML = `<div class="banner info">来源添加、试取与个人来源保存将在 v0.4.7 接入；当前为只读数据目录。</div>
-      <p>你仍可以：</p><ul><li>查看左侧已有的本地数据集与资料样本；</li><li>继续使用旧版数据导入向导导入行情；</li><li>在研究库中记录笔记/资料后，在数据目录中只读查看。</li></ul>
-      <div class="drawer-actions"><button class="outline-btn" type="button" id="drawer-close-2">关闭</button></div>`;
-    showGenericDrawer();
-    $('drawer-close-2').addEventListener('click', closeGenericDrawer);
+  $('add-source-btn').addEventListener('click', () => openSourceDrawer('data_page'));
+  $('attach-source-btn')?.addEventListener('click', () => {
+    $('attach-menu').hidden = true;
+    const urlRef = refs.find((r) => r.kind === 'url');
+    const attRef = refs.find((r) => r.kind === 'attachment' && r.text);
+    openSourceDrawer('attachment', {
+      url: urlRef?.url || '',
+      filename: attRef?.name || '', content: attRef?.text || '',
+    });
+  });
+  // 拖入文件与选择/粘贴同一入口（0.4.7-03）
+  const promptEl = $('prompt');
+  promptEl.addEventListener('dragover', (e) => { e.preventDefault(); });
+  promptEl.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    const files = [...(e.dataTransfer?.files || [])];
+    if (files.length) await handleFileList(files);
   });
   $('catalog-tbody').addEventListener('click', (e) => {
     if (e.target.closest('[data-retry-workspace]')) { loadWorkspace({ fresh: true }); return; }
@@ -2066,6 +2787,7 @@ function wire() {
     document.querySelectorAll('[data-news-filter]').forEach((b) => b.classList.toggle('active', b === btn));
     renderNewsList();
   }));
+  if ($('news-refresh-btn')) $('news-refresh-btn').addEventListener('click', () => refreshNews());
   $('news-list').addEventListener('click', (e) => {
     const item = e.target.closest('[data-news-id]');
     if (item) selectNews(item.dataset.newsId, { attach: true });
@@ -2077,24 +2799,43 @@ function wire() {
   // market
   $('watchlist-search').addEventListener('input', (e) => { view.market.query = e.target.value; renderWatchList(); });
   $('watchlist-search').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); view.market.query = e.target.value; renderWatchList(); } });
-  $('add-watch-btn').addEventListener('click', () => toast('添加自选在 v0.4.5 完善；当前只读已有自选列表。'));
-  $('watchlist-list').addEventListener('click', (e) => {
+  $('add-watch-btn').addEventListener('click', () => openAddWatchDrawer());
+  $('watchlist-list').addEventListener('click', async (e) => {
+    const rm = e.target.closest('[data-watch-remove]');
+    if (rm) { await watchlistAction('remove', rm.dataset.watchRemove); toast('已移出自选（数据与引用保留）'); return; }
+    const mv = e.target.closest('[data-watch-move]');
+    if (mv) { await watchlistAction('move', mv.dataset.watchCode, Number(mv.dataset.watchMove)); return; }
     const row = e.target.closest('[data-symbol]'); if (row) selectMarketSymbol(row.dataset.symbol);
   });
   $('market-periods').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-period]'); if (!btn || btn.disabled) return;
     view.market.period = btn.dataset.period; view.market.window = null; ensureKlineForMarket();
   });
-  $('chart-tool-overlay').addEventListener('click', () => toast('叠加比较在 v0.4.4+ 接入；当前仅展示一条真实本地序列。'));
-  $('chart-tool-indicator').addEventListener('click', () => toast('自定义指标在 v0.4.5 接入；当前图内仅显示 MA5/MA10 参考线。'));
-  $('chart-tool-derived').addEventListener('click', () => toast('基差/期限结构/价差等衍生分析在 v0.6.1 按评审接入。'));
-  $('market-chart').addEventListener('click', (e) => {
+  $('chart-tool-overlay').addEventListener('click', () => openOverlayDrawer());
+  $('chart-tool-indicator').addEventListener('click', () => openIndicatorDrawer());
+  $('chart-tool-derived').addEventListener('click', () => openDerivedDrawer());
+  $('market-chart').addEventListener('click', async (e) => {
     if (e.target.closest('[data-retry-kline]')) ensureKlineForMarket();
     if (e.target.closest('[data-goto-data]')) switchTab('data');
+    const cp = e.target.closest('[data-copy-fetch]');
+    if (cp) {
+      try { await navigator.clipboard.writeText(cp.dataset.copyFetch); toast('获取命令已复制，在项目目录运行后回来刷新即可。'); }
+      catch { toast(cp.dataset.copyFetch); }
+    }
+  });
+  $('ref-chips').addEventListener('click', (e) => {
+    if (e.target.closest('[data-remove-ref]')) return;
+    const chip = e.target.closest('[data-chart-ref]');
+    if (chip) openChartRefDrawer(chip.dataset.chartRef);
   });
 
   // research
   $('back-to-overview-btn').addEventListener('click', () => { view.research.mode = 'overview'; renderResearchScreen(); window.scrollTo({ top: 0 }); });
+  $('save-judgment-btn')?.addEventListener('click', () => saveJudgmentPrompt(currentQuestionId));
+  for (const id of ['record-search', 'record-symbol', 'record-topic', 'record-date']) {
+    $(id)?.addEventListener('input', debounce(loadResearchRecords, 300));
+    $(id)?.addEventListener('change', loadResearchRecords);
+  }
   $('new-question-btn').addEventListener('click', newQuestion);
   $('close-research-drawer').addEventListener('click', closeResearchDrawer);
   $('drawer-backdrop-2').addEventListener('click', closeResearchDrawer);
@@ -2158,7 +2899,7 @@ async function selectMarketSymbol(symbol) {
   if (!symbol) return;
   view.market.symbol = symbol;
   view.market.window = null;
-  view.market.period = 'd';
+  view.market.pendingRange = null;
   await ensureKlineForMarket();
 }
 

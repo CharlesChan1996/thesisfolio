@@ -412,3 +412,18 @@ a { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
 }
+
+.watch-row{display:flex;align-items:stretch;gap:2px}
+.watch-main{flex:1;display:flex;justify-content:space-between;align-items:center;background:none;border:none;color:inherit;cursor:pointer;text-align:left;padding:6px 4px;min-width:0}
+.watch-actions{display:flex;flex-direction:column;justify-content:center}
+.watch-actions button{background:none;border:none;color:var(--muted,#A0A3B5);cursor:pointer;padding:0 4px;font-size:11px;line-height:1.4}
+.watch-actions button:hover{color:inherit}
+.fetch-cmd{display:block;margin:8px 0;padding:8px;border:1px solid var(--border,#2E3040);border-radius:6px;font-size:12px;word-break:break-all}
+.instrument-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border,#2E3040)}
+.check-row{display:flex;gap:8px;align-items:center;padding:6px 0}
+.ref-chip[data-chart-ref]{cursor:pointer}
+
+/* 0.4.6 新闻：来源状态、转载展开、关联切换 */
+.news-source-row { display: flex; justify-content: space-between; gap: 8px; padding: 8px 20px; font-size: 12px; border-top: 1px solid var(--outline-variant); }
+.news-reprint-row { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; }
+.related-switch { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }

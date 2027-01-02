@@ -71,7 +71,7 @@ Event 状态建议：`rumor / reported / confirmed / implementing / revised / cl
 |---|---|
 | `thesis` | id、标题、标的/主题、方向、置信度、期限、可证伪条件、反向条件、`next_review_at`、状态、父问题/子问题 |
 | `run` | id、可选 thesis、自由文本目标与 `spec_json`、数据 manifest、状态、产物、结果摘要（不强制固定字段） |
-| `prediction` | thesis_id、标的、基准时点/价格、方向/目标区间、到期日、结算口径 |
+| `prediction` | thesis_id、标的、基准时点/价格、方向/目标区间、到期日、结算口径；v0.7.0 增冻结原话/明确概率/提交者 origin（user/model/legacy）/冻结价格口径/改判 supersedes/冻结主题与信心快照 |
 | `outcome` | prediction id、结算时点、实际涨跌、命中、最大不利偏移、备注、`verification_status`（verified/manual/legacy_unknown）、待核对原因、provenance（合约/口径/覆盖/基准与到期根） |
 
 验证守卫（`thesisfolio/verification_guard.py`，0.4.3-06）：合约、基准时间、完整到期区间、价格口径任一无法确认时 `verify.py` 返回 `pending_review` 待核对原因，不写 outcome、不关预测；缺行情与部分到期数据不拿陈旧价结算。通用 `record(outcome)` 与人工补录一律 `manual`（保留记录、不关预测），旧记录无出处标 `legacy_unknown`，两者在 `stats.pending_review` 单列、不进可信统计（命中率/分组只数 `verified`）；守卫全过后 verify 可补一条 verified 并保留旧行。`research.db` schema v3 自动迁移，旧 outcome 回填 `legacy_unknown`。
@@ -118,3 +118,5 @@ Event 状态建议：`rumor / reported / confirmed / implementing / revised / cl
 - 旧判断不删除、只追加版本；验证只用预测时点之后的数据。
 - 规则先行、LLM 按需；不常驻 LLM、不自动下单。
 - 不预先引入 Neo4j、向量数据库、多 Agent 编排、实盘、多用户 SaaS；每加组件必须解决已出现的具体问题。
+
+预测验证与校准（`thesisfolio/prediction_review.py`，v0.7.0，schema v9）：只评估用户明确提交的可检验判断。提交时冻结原话、方向/概率、基准、到期条件、价格口径与分组快照（主题/信心取当时 thesis 值），改判新建记录（`supersedes_id`）且旧判断分组与评价条件不变；模型推测（`origin=model`，含通用 `record(prediction)` 默认）与提交者无法判明的旧记录（`origin=legacy`）可结算留痕，但不进可信统计与校准，`stats.excluded` 逐条给原因。验证守卫增冻结口径核对与同日盘中拒绝（日线收盘判断后才可用）；结算 provenance 带输入指纹，同输入重跑不重复计数，数据修订后写入新 verified 并保留旧结果回查、统计只数最新一条。`stats` 逐条可解释：`samples` 带原话/概率/冻结分组/结算出处，分组带 `prediction_ids`，`missing_reasons` 汇总未纳入类别；校准（Brier/概率段）只对明确概率且可判定样本，样本少于 10 只显示原始记录与局限、不生成肯定结论。复盘建议先 `proposed`，用户采纳才写入一条用户判断（decision），不自动修改研究提示或历史结论。关闭统计只保留原始记录与可查结果，无需等一个季度或预测数门槛。

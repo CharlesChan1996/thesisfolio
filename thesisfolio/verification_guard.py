@@ -1,4 +1,4 @@
-"""保护依赖价格的旧验证功能（0.4.3-06）。
+"""保护依赖价格的旧验证功能（0.4.3-06；v0.7.0 增冻结口径与同日盘中）。
 
 只有确定性结算、且合约/基准时间/完整到期区间/价格口径全部可确认的
 outcome 才标 verified 并进入可信统计。通用 record 与人工补录一律 manual；
@@ -160,6 +160,12 @@ def assess_prediction(prediction: dict, *, bars: pd.DataFrame | None,
         return {"status": "pending_review", "identity": ident, "reasons": [
             f"基准时间 {baseline_at:%Y-%m-%d %H:%M} 不早于到期 {expiry_moment:%Y-%m-%d %H:%M}，"
             "区间为空，无法验证"]}
+    if interval == "d" and baseline_at.date() == expiry_raw.date():
+        # 同日盘中判断/到期：日线收盘在判断之后才可用，用当日收盘结算
+        # 会把判断前走势算进来或用到期后才知道的价格；需分钟线基准与结果
+        return {"status": "pending_review", "identity": ident, "reasons": [
+            "同日盘中判断/到期：只有日线时当日收盘在判断之后才可用，"
+            "不能用当日收盘结算；请改用分钟线 interval 或把到期延到下一交易日"]}
     if now < expiry_moment:
         return {"status": "pending", "identity": ident, "reasons": [
             f"未到期或到期日收盘未确认：到期 {expiry_moment:%Y-%m-%d %H:%M}，"
@@ -253,6 +259,24 @@ def assess_prediction(prediction: dict, *, bars: pd.DataFrame | None,
     if reasons:
         return {"status": "pending_review", "reasons": reasons, "identity": ident}
 
+    # ---- 冻结价格口径（v0.7.0-01）：结算口径须与提交时冻结一致 ----
+    frozen = prediction.get("caliber")
+    if frozen is None and prediction.get("caliber_json"):
+        try:
+            import json as _json
+            frozen = _json.loads(prediction["caliber_json"])
+        except (ValueError, TypeError):
+            frozen = None
+    if isinstance(frozen, dict) and frozen and caliber is not None:
+        actual = caliber.to_dict()
+        mismatch = [f"{k}：冻结 {frozen[k]!r} vs 结算 {actual.get(k)!r}"
+                    for k in ("price_kind", "adjust", "channel", "currency",
+                              "unit", "exchange")
+                    if k in frozen and str(frozen[k] or "") != str(actual.get(k) or "")]
+        if mismatch:
+            return {"status": "pending_review", "identity": ident, "reasons": [
+                "价格口径与预测冻结口径不一致（" + "；".join(mismatch) +
+                "），不换口径结算；请补同口径数据或新建预测"]}
     # ---- 完整到期区间覆盖（复用 03 覆盖日历） ----
     # 覆盖范围：基准根交易日 -> 到期有效交易日。时刻型到期在收盘前时，
     # 有效末日是到期根交易日（当日收盘当时未知，不要求也不使用）。

@@ -62,6 +62,15 @@ def main(argv=None):
                        help="同号代码消歧，如 --market stock / index")
     p_bar.add_argument("--json", action="store_true")
 
+    p_cmp = sub.add_parser("compare", help="两条本地序列对照（0.6.1，差值/归一化可复算）")
+    p_cmp.add_argument("primary")
+    p_cmp.add_argument("secondary")
+    p_cmp.add_argument("--interval", default="d")
+    p_cmp.add_argument("--limit", type=int, default=400)
+    p_cmp.add_argument("--mode", default="normalized",
+                       choices=["normalized", "difference"])
+    p_cmp.add_argument("--base-date", default=None)
+
     p_q = sub.add_parser("quote")
     p_q.add_argument("codes", nargs="+")
 
@@ -145,6 +154,14 @@ def main(argv=None):
             print(f"{label} {a.interval} rows={len(df)}")
             print(_bars_table(df, a.limit))
         return 0
+    if a.cmd == "compare":
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import workbench_data
+        out = workbench_data.compare_payload(
+            a.primary, a.secondary, a.interval, a.limit,
+            mode=a.mode, base_date=a.base_date)
+        print(json.dumps(out, ensure_ascii=False, default=str))
+        return 0 if out.get("ok") else 1
     if a.cmd == "quote":
         print(json.dumps(cat.quotes(a.codes), ensure_ascii=False))
         return 0

@@ -105,7 +105,7 @@ export async function startWorkbenchServer(options = {}) {
       if (req.method === 'GET' && pathname === '/health') {
         const hostHeader = String(req.headers.host || '');
         if (boundPort && !allowedHosts().has(hostHeader)) throw new WorkbenchError(403, 'bad_host', '拒绝非本机 Host 请求');
-        return sendJson(res, 200, { ok: true, app: 'thesisfolio-workbench', version: '0.4.2-trial' });
+        return sendJson(res, 200, { ok: true, app: 'thesisfolio-workbench', version: '0.4.9' });
       }
 
       if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html')) {
@@ -164,6 +164,20 @@ export async function startWorkbenchServer(options = {}) {
         return sendJson(res, 200, await runtime.kline(symbol, interval, limit));
       }
 
+      if (req.method === 'GET' && pathname === '/api/compare') {
+        return sendJson(res, 200, await runtime.compare(
+          url.searchParams.get('primary') || '',
+          url.searchParams.get('secondary') || '',
+          url.searchParams.get('interval') || 'd',
+          Number(url.searchParams.get('limit') || 400),
+          url.searchParams.get('mode') || 'normalized',
+          url.searchParams.get('base_date') || ''));
+      }
+
+      if (req.method === 'GET' && pathname === '/api/instruments') {
+        return sendJson(res, 200, await runtime.instruments(url.searchParams.get('q') || ''));
+      }
+
       if (req.method === 'GET' && pathname === '/api/dataset-sample') {
         return sendJson(res, 200, await runtime.datasetSample(url.searchParams.get('id') || ''));
       }
@@ -196,11 +210,32 @@ export async function startWorkbenchServer(options = {}) {
       if (req.method !== 'POST') throw new WorkbenchError(405, 'method_not_allowed', '不支持的请求方法');
       const ct = String(req.headers['content-type'] || '');
       if (!ct.toLowerCase().includes('application/json')) throw new WorkbenchError(415, 'bad_content_type', 'POST 必须使用 application/json');
-      const body = await readJsonBody(req);
+      const body = await readJsonBody(req, pathname === '/api/source' ? 12 * 1024 * 1024 : undefined);
 
       if (pathname === '/api/messages') {
         const out = await runtime.submit({ text: body.text, clientRequestId: body.clientRequestId, refs: body.refs, images: body.images });
         return sendJson(res, 202, { ok: true, ...out });
+      }
+      if (pathname === '/api/watchlist') {
+        return sendJson(res, 200, await runtime.watchlist(body.action, body.symbol, body.direction));
+      }
+      if (pathname === '/api/news-refresh') {
+        return sendJson(res, 200, await runtime.newsRefresh(body.source));
+      }
+      if (pathname === '/api/news-follow') {
+        return sendJson(res, 200, await runtime.newsFollow(body.action, body.target));
+      }
+      if (pathname === '/api/news-unmerge') {
+        return sendJson(res, 200, await runtime.newsUnmerge(body.id));
+      }
+      if (pathname === '/api/research') {
+        return sendJson(res, 200, await runtime.researchOp(body));
+      }
+      if (pathname === '/api/tracking') {
+        return sendJson(res, 200, await runtime.trackingOp(body));
+      }
+      if (pathname === '/api/source') {
+        return sendJson(res, 200, await runtime.sourceOp(body));
       }
       if (pathname === '/api/abort') {
         const out = await runtime.abort();
@@ -276,7 +311,7 @@ if (isMain) {
     extraExtensionPaths: args['extra-extension'] ? [path.resolve(args['extra-extension'])] : [],
   };
   const wb = await startWorkbenchServer(opts);
-  console.log(`[thesisfolio workbench 0.4.2-trial] ${wb.url}`);
+  console.log(`[thesisfolio workbench 0.4.9] ${wb.url}`);
   const stop = async () => { try { await wb.close(); } catch { /* ignore */ } process.exit(0); };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);

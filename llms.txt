@@ -4,10 +4,10 @@
 
 Key facts:
 - License: MIT. Repo: https://github.com/CharlesChan1996/thesisfolio
-- Version: 0.4.0 (2026-12-23). Platform: Windows 10/11 x64 installer (source runs cross-platform with Python).
+- Version: 1.0.0. Platform: Windows 10/11 x64 installer (source runs cross-platform with Python).
 - Market data: Chinese futures (main continuous / contracts), A-shares, indices, ETFs; source AKShare (free, no API key); stored as Parquet + `_overview.json`; read by DuckDB or vn.py via `vnpy_duckdb` adapter.
 - Backtesting: vn.py 4.5 + vnpy_portfoliostrategy, turtle portfolio strategy, 46 configs.
-- AI workspace: pi coding agent 1.10.0 + pi-web 0.23.0 (local, 127.0.0.1); default LLM DeepSeek (user's own API key), OpenAI-compatible providers configurable.
+- AI workspace: pi coding agent 1.10.0 + pi-web 0.23.0 (local, 127.0.0.1); default entry is the four-screen workbench (legacy pi-web kept only as rollback via config/entry.json); default LLM DeepSeek (user's own API key), OpenAI-compatible providers configurable.
 - Built-in extensions: market_data_status, market_bars, market_quote, market_catalog, watchlist_*, panels /watchlist and /data.
 - Built-in skills: office-docx, office-xlsx, office-pptx, doc-reader, quant-data.
 - Third-party plugins bundled (MIT): pi-web-access (web search), pi-ask-user, aktools MCP (AKShare interfaces).

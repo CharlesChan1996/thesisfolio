@@ -1,5 +1,5 @@
 ﻿#define MyAppName "thesisfolio"
-#define MyAppVersion "0.4.0"
+#define MyAppVersion "1.0.0"
 #define MyAppPublisher "thesisfolio"
 #define MyAppDir "thesisfolio"
 #ifndef DistSrc
@@ -33,18 +33,14 @@ Source: "{#DistSrc}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs cr
 Name: "{app}\data"; Flags: uninsneveruninstall
 
 [Icons]
-Name: "{group}\数据导入向导"; Filename: "{app}\数据导入向导.cmd"; WorkingDir: "{app}"
-Name: "{group}\启动量化工作台 (pi-web)"; Filename: "{app}\启动量化工作台.cmd"; WorkingDir: "{app}"
-Name: "{group}\停止量化工作台"; Filename: "{app}\停止量化工作台.cmd"; WorkingDir: "{app}"
-Name: "{group}\更新数据"; Filename: "{app}\更新数据.cmd"; WorkingDir: "{app}"
+Name: "{group}\启动 thesisfolio 工作台"; Filename: "{app}\启动量化工作台.cmd"; WorkingDir: "{app}"
+Name: "{group}\停止工作台"; Filename: "{app}\停止量化工作台.cmd"; WorkingDir: "{app}"
+Name: "{group}\旧版工作台（回退排障）"; Filename: "{app}\启动旧版工作台（回退）.cmd"; WorkingDir: "{app}"
 Name: "{group}\运行回测"; Filename: "{app}\运行回测.cmd"; WorkingDir: "{app}"
-Name: "{group}\首次运行向导"; Filename: "{app}\首次运行向导.cmd"; WorkingDir: "{app}"
-Name: "{group}\环境自检"; Filename: "{app}\环境自检.cmd"; WorkingDir: "{app}"
-Name: "{group}\信任自签名证书"; Filename: "{app}\信任证书.cmd"; WorkingDir: "{app}"
 Name: "{group}\打开数据目录"; Filename: "{app}\data"; WorkingDir: "{app}"
 Name: "{group}\卸载 thesisfolio"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\thesisfolio 工作台"; Filename: "{app}\启动量化工作台.cmd"; WorkingDir: "{app}"; Comment: "一键启动并打开量化工作台界面"
-Name: "{autodesktop}\thesisfolio 数据导入向导"; Filename: "{app}\数据导入向导.cmd"; WorkingDir: "{app}"; Comment: "选择市场/品种下载行情数据（AKShare 免 Key）"
-Name: "{autodesktop}\thesisfolio 首次运行向导"; Filename: "{app}\首次运行向导.cmd"; WorkingDir: "{app}"
-Name: "{autodesktop}\thesisfolio 运行回测"; Filename: "{app}\运行回测.cmd"; WorkingDir: "{app}"
-Name: "{autodesktop}\thesisfolio 停止工作台"; Filename: "{app}\停止量化工作台.cmd"; WorkingDir: "{app}"
+Name: "{autodesktop}\thesisfolio 工作台"; Filename: "{app}\启动量化工作台.cmd"; WorkingDir: "{app}"; Comment: "一键启动 thesisfolio 工作台（数据/新闻/行情/研究）"
+
+[UninstallRun]
+; uninstall: remove only thesisfolio-tracking-* tasks, keep data/
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Get-ScheduledTask -TaskName 'thesisfolio-tracking-*' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false -ErrorAction SilentlyContinue"""; Flags: runhidden; RunOnceId: "RemoveTrackingTasks"

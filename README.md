@@ -4,7 +4,7 @@
 > 数据湖 · 回测 · AI 研究工作台 — 期货 / A股 / 指数 / ETF，AKShare 免 Key，Parquet 存储。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-![Version](https://img.shields.io/badge/version-0.4.0-blue)
+![Version](https://img.shields.io/badge/version-1.0.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey)
 
 🌐 项目主页（含中文/English 介绍与 FAQ）：<https://charleschan1996.github.io/thesisfolio/> ·
@@ -103,14 +103,14 @@ thesisfolio 想做的，是让这套「判断资产」也能像策略和行情�
 - **统一数据接口**：`scripts/ui_data.py`（today/watchlist/research/notes/news/review/data/kline/detail）；K 线来自本地数据湖，详情来自 research.db；缺失显示空/不编造。
 - 旧的 `/watchlist`、`/research`、`/data` 命令收拢到工作台；原工具/skill 默认保留。设计见 [docs/UI_DESIGN.md](docs/UI_DESIGN.md)。
 
-## v0.4.2 内部试用：按原型完成的四屏工作台与全局草稿
+## v0.4.9：单入口切换（四屏工作台为默认，旧版可回退）
 
-> 旧版 pi-web 仍是默认入口（`启动量化工作台.cmd` 未改）；当前入口为内部试用，不替换默认桌面入口，也未发布新安装包。
+> v0.4.9 起桌面只有一个日常入口：双击 `启动量化工作台.cmd`（或桌面「thesisfolio 工作台」）打开四屏工作台（数据/新闻/行情/研究）。旧版 pi-web 不再增加新功能，仅作回退排障：双击 `启动旧版工作台（回退）.cmd`，或 `python scripts/launch_default.py --set legacy` 后再双击启动；恢复新版用 `--set workbench`。切换只改 `config/entry.json`，不动会话、自选、Parquet 与研究库；升级前可用 `python scripts/upgrade_check.py backup --dest <备份目录>` 整份备份并对照。无模型密钥也可先看本地资料、导入文件与按名称取数，发送问题时再引导配置。
 
-- **启动试用**：双击 `启动研究工作台（试用）.cmd`，或 `python scripts/launch_workbench.py`。
+- **启动**：双击 `启动量化工作台.cmd`，或 `python scripts/launch_default.py`；停止用 `停止量化工作台.cmd`（新旧后端一并停）。
 - **四屏原型**：按 Stitch 原型实现数据（六列目录/筛选/样本抽屉）、新闻（列表+正文/关联行情/事件时间线）、行情（自选+真实 K 线/成交量/事件标记/缩放平移）、研究（概览+对话/研究记录抽屉）；顶部 56px 四 Tab + 右侧单设置入口，底部 860px 四屏共用输入区；随包离线背景图与本地字体回退，无远程 CDN 脚本。
 - **全局草稿与引用**：半句草稿跨 Tab 保留；当前新闻与当前图表进入引用 chip；移除后不自动补回；发送只带当前可见引用；支持文本/图片文件、粘贴网址/截图；图片在文本模型下只说明不塞入请求；草稿按研究问题（Pi 会话）分别保存，刷新不串。
-- **可追溯**：回答中原文/标的可点击定位并“返回原回答”；未接通功能（添加来源/持续跟踪/添加自选/指标/衍生分析/分时周月）如实说明/禁用，不显示假成功。
+- **可追溯**：回答中原文/标的可点击定位并“返回原回答”；未接通功能（自动采集/叠加比较/衍生分析/分时周月）如实说明/禁用，不显示假成功；添加来源给网址、截图或文件即可试取登记（v0.4.7）；每次提问冻结引用、研究记录按问题保存判断，换会话能找回原话与原件（v0.4.8）。
 - **验收**：`python -m pytest tests -q` 55 passed；`node workbench/acceptance_v042.mjs` 41/41（真实 Pi SDK + 离线 mock 模型 + 无头 Chrome）；v0.4.1 验收 36/36 继续通过。报告 `fixtures/v0.4.2/acceptance_report.json`，截图 `fixtures/v0.4.2/screenshots/`，说明 [docs/workbench-trial.md](docs/workbench-trial.md)。
 
 ## v0.2.3 / v0.3.0 新增：基础加固与通用原语
@@ -158,12 +158,12 @@ thesisfolio 想做的，是让这套「判断资产」也能像策略和行情�
 1. 到 [Releases](../../releases) 下载对应版本的 Windows 安装包并安装（可改安装目录）。
 2. **首次运行向导**（桌面 `thesisfolio 首次运行向导`）：自动信任自签名证书 → 填 DeepSeek API Key（可跳过，回测与数据功能不受影响）→ 环境自检。
 3. **数据导入向导**（桌面 `thesisfolio 数据导入向导`）：勾选市场/品种（推荐先试 `RB0、I0、JM0` 期货主力连续，或 `600519、000001`、指数 `000300`、ETF `510300`）→ 开始下载 → 全部存成 Parquet。
-4. **启动工作台**（桌面 `thesisfolio 工作台`）：后台启动 pi-web 并自动打开浏览器界面。
+4. **启动工作台**（桌面唯一的日常入口 `thesisfolio 工作台`）：打开四屏工作台并自动打开浏览器；无密钥可先看本地资料。旧版 pi-web 在开始菜单「旧版工作台（回退排障）」。
 
 装好后能直接做：
 
 ```text
-在 pi-web 对话里说：
+在工作台研究页里说：
   "帮我看看 RB0 最近的走势，和 600519 对比一下"     → 自动调用 market_bars / market_quote
   "用 Word 写一份本周黑色系复盘"                    → office-docx 技能，生成 .docx 可右侧预览
   "帮我用 AKShare 查一下螺纹钢近月持仓排名"          → aktools MCP 检索/取数
@@ -271,11 +271,15 @@ python scripts/data_wizard.py        # 图形数据导入向导（需 tkinter）
 - **v0.4.0** ✅ — 右侧多 Tab 研究面板（默认安装、开箱即用）：`/today`（重点行情 glance + 今日要复核 + 最近动态 + 快速输入）、`/watchlist`（分组自选 Carousel/表格 + sparkline + K 线展开）、`/research`（观点/版本/证据/预测/实验）、`/notes`（交易笔记/决策/机会时间线 + 快速记录）、`/news`（新闻/公告/宏观/事件流）、`/review`（stats/outcome/复盘/日历）、`/data`（数据集/更新/导入）；统一 `scripts/ui_data.py`；全部 tab/工具/skill 随包默认注册；不依赖 MCP Apps、不 fork pi-web。设计见 [docs/UI_DESIGN.md](docs/UI_DESIGN.md)。
 - **v0.4.1** ✅（内部试用）— Pi SDK 最小投研工作台：本地资料只读引用、流式问答与停止、工具确认、失败重试、关闭重开恢复、同会话只读保护、旧会话副本与能力面板；默认入口仍为旧版。
 - **v0.4.2** ✅（内部试用）— 按原型统一四屏（数据/新闻/行情/研究）与一个全局 860px 输入框；新闻/行情/研究联动、跨页草稿与引用、引用跳转/返回原回答、按问题保存草稿；添加来源/跟踪/指标等未接通项如实提示。
-- **v0.4.3–v0.4.10** — 最短正确取数；共享数据目录；行情/新闻/个人来源；有证据的研究；Windows 单入口切换与可回退发布；上游扩充按需选做。路线与验收见 [docs/roadmap.md](docs/roadmap.md)。
-- **v0.5.0** — 持续追踪（规则筛选候选 + 模型判断两层）：筛选层（channels.tsv/阈值/去重/冷却 + 极简 series/events）、判断层（定时新会话读候选+历史上下文写回 `research.db`）、只做收件箱（不做多通道推送）；工作台可见 + `session_start` 提醒；取消场景模板。
+- **v0.4.3–v0.4.9** ✅ — 最短正确取数；共享数据目录；行情/新闻/个人来源；有证据的研究；Windows 单入口切换与可回退发布（桌面单入口、旧版回退、升级备份对照）。**v0.4.10** ✅ — 上游扩充选做（巨潮公告适配、USDA RSS、71 候选试取与四桶清单；其余候选暂缓理由见 [docs/upstream-candidates.md](docs/upstream-candidates.md)）。路线与验收见 [docs/roadmap.md](docs/roadmap.md)。
+- **v0.5.0** ✅ — 持续研究第一步：关注落在问题上、手动检查一次只处理增量、统一历史截止回放、事实与观点分开（`thesisfolio/tracking.py`，工作台与 CLI 共用检查入口）。
+- **v0.6.0** ✅ — 从相似事件回看当时的判断和后续演变：按问题找相似案例（全文检索/标的/主题/关系、只看当时可见材料、先冻结候选与比较时点再展开后续、无适合案例返回空）、两条时间线分开（当时事件/价格/观点/反证 vs 后续修订与结果，未上市/换月/暂停/缺失明确不可比不虚构收益）、可复核摘要（来源/原判断/适用条件、旧版保留、证据重建、Markdown/表格导出带出处与缺口）（`thesisfolio/history_review.py`）。
+- **v0.6.1** ✅（选做）— 按需比较行情并复用现有回测：行情页叠加另一条本地序列（同周期精确对齐、缺口/不可见留空、归一化基期=100、差值同单位/币种/口径才开放、导出带口径 CSV、引用保留基期与版本，`thesisfolio/series_compare.py`）；回测实验记录复用现有引擎（缺数据中止并给补齐路径、失败/终止也留研究记录、相同输入指纹一致，`thesisfolio/backtest_run.py`）。基差/期限结构/内外盘专用计算暂缓（缺现货规格/汇率等依据与反复使用证据）。
+- **v0.5.2** ✅ — 只把值得注意的变化带回研究页：阈值/发布/更正/复查时间事实提醒（事件版本去重、转载静默、更正/反证/撤回重新出现、无模型也能看）、模型仅在必要时唤醒（默认关自动分析、限额积压、草稿带出处不能升级成决定）、研究页最相关一条在前（已读/稍后/静音/解除/暂停、逐问题独立已读）、反馈评估决定是否扩大自动分析（`thesisfolio/tracking_alerts.py`）。
+- **v0.5.1** ✅ — 关闭工作台也能更新：Windows 系统计划任务定时检查（确认后启用、回读才显示已启用、权限不足保留手动）、同源共用一次采集、断网/超时有限重试与恢复补采、无法补齐标空窗、暂停/恢复/立即检查与卸载清理（`thesisfolio/tracking_schedule.py`）。关机/未登录期间不承诺在线采集。
 - **v0.6.0** — 深度研究与主题沉淀：原则性 deep-research skill（反证/替代解释/来源可追溯/不确定就明说/历史案例先选后揭示）；主题 summary 作为研究自然产出（不建独立 wiki 编译系统）；跨会话融合并入 `query`。
-- **v0.7.0（贯穿式）** — 校准反哺：复用 `stats`/`experiment_stats`，按信心/品种/主题校准；复盘结论经人确认写回 topic summary。
-- **暂不规划** — 资产治理/发布与 v1.0，等前面赌注验证有效后再谈包装发布。
+- **v0.7.0** ✅（独立选做）— 自愿记录预测的验证与校准：只评估用户明确提交的可检验判断（提交时冻结原话/方向/概率/基准/到期/价格口径/分组快照，改判新建记录旧判断不串组，模型推测与旧记录单列不进可信统计）；验证守卫增冻结口径核对与同日盘中拒绝，结算带输入指纹（同输入重跑不重复计数、数据修订后两次结果可回查）；统计逐条可解释（样本/缺失原因/分组 prediction_ids/原证据），校准只对明确概率样本（Brier/概率段），样本不足只显示原始记录与局限不下肯定结论，复盘建议用户采纳才写入判断（`thesisfolio/prediction_review.py`，schema v9）。
+- **v1.0.0** ✅ — 稳定版验收与长期维护：四 Tab 端到端离线演练（空目录/样例/限流与停用来源/跨天新增与修订）；备份不打包明文密钥（SQLite 一致快照、逐文件校验、恢复到非默认目录、凭据重绑与调度恢复说明）；换模型同截止找回相同事实、换失效渠道注明实际来源且旧研究仍指原版本；最短上手与维护说明见 [docs/maintenance.md](docs/maintenance.md)。Windows 安装包真构建、真实模型/来源、真实 vn.py 引擎待核对，不冒报线上。
 
 ---
 

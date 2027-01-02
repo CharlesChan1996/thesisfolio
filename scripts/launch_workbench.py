@@ -1,4 +1,8 @@
-"""启动 v0.4.2 内部试用工作台（Pi SDK 最小宿主；旧版启动脚本仍是默认入口）。"""
+"""启动 thesisfolio 工作台（v0.4.9 起为默认入口；旧版 pi-web 仅作回退，见 launch_default.py）。
+
+重复启动定位已有实例；端口占用时在 30161-30170 内顺延；无模型密钥也可
+先看本地资料（ensure_agent_dir 只建最小配置，不伪造凭据），发送模型
+请求时界面才引导配置。"""
 from __future__ import annotations
 
 import argparse
@@ -143,6 +147,20 @@ def _find_agent_dir(explicit: str | None) -> Path | None:
     return None
 
 
+def ensure_agent_dir(agent_dir: Path, template: Path | None = None) -> Path:
+    """首次使用无密钥：建最小 pi-agent（settings 取模板），不写 auth、不覆盖已有配置。"""
+    agent_dir = Path(agent_dir)
+    agent_dir.mkdir(parents=True, exist_ok=True)
+    settings = agent_dir / "settings.json"
+    if not settings.exists():
+        tpl = Path(template) if template else ROOT / "pi" / "settings.template.json"
+        if tpl.exists():
+            settings.write_text(tpl.read_text(encoding="utf-8"), encoding="utf-8")
+        else:
+            settings.write_text("{}\n", encoding="utf-8")
+    return agent_dir
+
+
 def _running_port(port_file: Path) -> int | None:
     if not port_file.exists():
         return None
@@ -167,7 +185,7 @@ def _open_browser(url: str, no_browser: bool) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="启动 thesisfolio v0.4.2 内部试用工作台")
+    ap = argparse.ArgumentParser(description="启动 thesisfolio 工作台")
     ap.add_argument("--port", type=int, default=None)
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--agent-dir", default=None)
@@ -187,7 +205,7 @@ def main(argv: list[str] | None = None) -> int:
     running = _running_port(port_file)
     if running:
         url = f"http://{HOST}:{running}"
-        print(f"thesisfolio 内部试用工作台已在运行：{url}")
+        print(f"thesisfolio 工作台已在运行：{url}")
         _open_browser(url, args.no_browser)
         return 0
 
@@ -208,9 +226,9 @@ def main(argv: list[str] | None = None) -> int:
 
     agent_dir = _find_agent_dir(args.agent_dir)
     if agent_dir is None:
-        print("[错误] 找不到 Pi 配置目录（pi-agent）。")
-        print("       可用 --agent-dir 指定现有 pi-agent 目录（含 settings.json / auth.json）；或先运行旧版「首次运行向导」配置模型。")
-        return 1
+        # 首次使用/无密钥：先建最小配置进工作台看本地资料，提问时再引导配模型
+        agent_dir = ensure_agent_dir(ROOT / "pi-agent")
+        print("[提示] 未找到现有 Pi 配置，已建最小 pi-agent；无密钥可先看本地资料，发送问题时再配置模型。")
     print(f"[信息] Pi 配置目录：{agent_dir}")
     print(f"[信息] Python：{args.python or _python_exe()}")
     print(f"[信息] Pi SDK：{sdk}")
@@ -259,8 +277,8 @@ def main(argv: list[str] | None = None) -> int:
     while time.time() < deadline:
         if _http_ok(chosen):
             url = f"http://{HOST}:{chosen}"
-            print(f"thesisfolio 内部试用工作台已启动：{url}")
-            print("旧版 pi-web 工作台仍是默认入口；关闭此试用服务可结束本次内部试用。")
+            print(f"thesisfolio 工作台已启动：{url}")
+            print("停止：双击「停止量化工作台.cmd」；回退旧版：python scripts/launch_default.py --set legacy")
             _open_browser(url, args.no_browser)
             return 0
         if proc.poll() is not None:
