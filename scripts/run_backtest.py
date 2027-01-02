@@ -87,38 +87,49 @@ def parse_set(items):
     return out
 
 
-def _record_experiment(cfg, res, args) -> None:
-    """把回测结果作为轻结构 experiment 记录到 research.db（模型可自行补充 spec/解读）。"""
-    import json
+def _run_recorded(cfg, override, args) -> int:
+    """0.6.1-03：复用现有回测并把成功/失败/终止/缺数据都留研究记录。
+
+    缺数据中止（aborted_missing_data）不运行引擎、不临时联网取数；
+    --ensure-data 是显式补齐，先 ensure 再预检。结果打印到终端，
+    研究对话可经 experiment_show/list/compare 找回同一条记录。
+    """
     from thesisfolio import paths
+    from thesisfolio.backtest_run import run_experiment
     from thesisfolio.research_store import ResearchStore
-    meta = {}
-    if res.output_dir:
-        meta_path = Path(res.output_dir) / "run_meta.json"
-        if meta_path.exists():
-            try:
-                meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            except Exception:
-                meta = {}
-    spec = {
-        "config": str(cfg.source_file or ""), "name": cfg.name, "interval": cfg.interval,
-        "vt_symbols": list(cfg.vt_symbols), "start": str(cfg.start), "end": str(cfg.end),
-        "setting": cfg.setting, "commission": cfg.commission, "data_source": cfg.data_source,
-    }
-    stats = getattr(res, "statistics", {}) or {}
+    if args.ensure_data:
+        # 显式补齐（统一取数入口校验），不是引擎临时访问未验证网络
+        precheck_data([cfg], ensure_data=True)
+    entries = datalake.load_overview()
+
+    def runner(c):
+        return run_backtest(c, setting_override=override,
+                            save=not args.no_save, tag=args.tag)
+
     store = ResearchStore(paths.research_db(), paths.research_root())
     try:
-        exp = store.create_experiment(
-            cfg.name, thesis_id=args.experiment_thesis, goal=args.experiment_goal,
-            spec=spec, status="completed", command=" ".join(sys.argv),
-            config_path=str(cfg.source_file or ""),
-            data_manifest=meta.get("data_manifest"),
-            data_fingerprint=meta.get("data_fingerprint"),
-            result=stats, artifact_path=str(res.output_dir) if res.output_dir else None,
-        )
-        print(f"研究实验已记录：{exp['id']}（research.db run 表，可 experiment_show/list/compare）")
+        exp = run_experiment(
+            store, cfg, runner=runner, entries=entries,
+            goal=args.experiment_goal or "",
+            thesis_id=args.experiment_thesis,
+            question_id=args.experiment_question or "",
+            command=" ".join(sys.argv))
     finally:
         store.close()
+    print(f"研究实验已记录：{exp['id']} status={exp['status']} "
+          f"data_fingerprint={exp.get('data_fingerprint') or ''}"
+          "（research.db run 表，可 experiment_show/list/compare）")
+    if exp["status"] == "aborted_missing_data":
+        result = exp.get("result") or {}
+        for gap in result.get("gaps") or []:
+            print(f"  [缺数据] {gap.get('vt_symbol')} {gap.get('interval')}: "
+                  f"{gap.get('status')} — {'; '.join(gap.get('reasons') or [])}")
+        print(f"  {result.get('remedy') or ''}")
+        return 2
+    if exp["status"] == "failed":
+        print(f"[失败] {(exp.get('result') or {}).get('error') or '回测失败'}")
+        return 1
+    return 0
 
 
 def main():
@@ -134,6 +145,8 @@ def main():
     ap.add_argument("--record-experiment", action="store_true", help="把本次回测记录为 research.db 的 experiment/run（轻结构审计）")
     ap.add_argument("--experiment-thesis", default=None, help="关联的 thesis ID（可选）")
     ap.add_argument("--experiment-goal", default=None, help="本次实验目标/问题（自由文本）")
+    ap.add_argument("--experiment-question", default=None,
+                    help="关联的研究问题 ID（可选，写入实验 spec 并建 link）")
     args = ap.parse_args()
 
     if args.all:
@@ -145,14 +158,20 @@ def main():
         ap.error("请给出配置名或 toml 路径，或用 --all")
     override = parse_set(args.set)
     cfgs = [load_backtest_config(n) for n in names]
+
+    if len(cfgs) == 1 and args.record_experiment:
+        cfg = cfgs[0]
+        print(f"配置：{cfg.name} — {cfg.description}")
+        code = _run_recorded(cfg, override, args)
+        if code:
+            raise SystemExit(code)
+        return
     precheck_data(cfgs, ensure_data=args.ensure_data)
 
     if len(cfgs) == 1:
         cfg = cfgs[0]
         print(f"配置：{cfg.name} — {cfg.description}")
         res = run_backtest(cfg, setting_override=override, save=not args.no_save, tag=args.tag)
-        if args.record_experiment:
-            _record_experiment(cfg, res, args)
         if args.chart:
             res.engine.show_chart()
     else:

@@ -326,7 +326,7 @@ def test_schema_v2_outcome_migrates_to_v3_legacy_unknown(tmp_path):
     con.commit(); con.close()
     s = ResearchStore(db, tmp_path / "research")
     try:
-        assert s.schema_version() == 3
+        assert s.schema_version() == 9
         out = s.get_outcome("PRED-0001")
         assert out["price"] == 110  # 旧记录保留
         assert out["verification_status"] == "legacy_unknown"

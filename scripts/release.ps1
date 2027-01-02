@@ -27,7 +27,7 @@ if (-not (Test-Path (Join-Path $root 'VERSION')) -or ((Get-Content (Join-Path $r
 if (-not $SkipBuild) {
   if (-not (Test-Path $DistSrc)) { throw "dist-src not found: $DistSrc (see installer/README.md)" }
   # clean stale repo sources / old package names before copying (keep python, runtime, pi-agent runtime)
-  foreach ($d in 'thesisfolio','quantstudio','strategies','configs','reference','scripts','config','certs','research_desk','data') {
+  foreach ($d in 'thesisfolio','quantstudio','strategies','configs','reference','scripts','config','certs','research_desk','data','workbench') {
     $target = Join-Path $DistSrc $d
     if (Test-Path $target) { Remove-Item $target -Recurse -Force }
   }
@@ -43,7 +43,7 @@ if (-not $SkipBuild) {
     if (Test-Path $target) { Remove-Item $target -Recurse -Force }
   }
   # copy repo sources into dist-src (same layout as installed app)
-  foreach ($d in 'thesisfolio','strategies','configs','reference','scripts','config','certs','research_desk') {
+  foreach ($d in 'thesisfolio','strategies','configs','reference','scripts','config','certs','research_desk','workbench') {
     Copy-Item (Join-Path $root $d) (Join-Path $DistSrc $d) -Recurse -Force
   }
   New-Item -ItemType Directory -Force -Path (Join-Path $DistSrc '.vntrader') | Out-Null
@@ -57,6 +57,9 @@ if (-not $SkipBuild) {
   Copy-Item (Join-Path $root 'pi\settings.template.json') (Join-Path $DistSrc 'pi-agent\settings.json') -Force
   Copy-Item (Join-Path $root 'pi\mcp.template.json') (Join-Path $DistSrc 'pi-agent\mcp.json') -Force
   Copy-Item (Join-Path $root 'config\vt_setting.template.json') (Join-Path $DistSrc '.vntrader\vt_setting.json') -Force
+  # v0.4.9: 随包齐全性核对（前端/运行时/Pi/技能/声明），缺件不打包
+  & (Join-Path $DistSrc 'python\python.exe') -X utf8 (Join-Path $root 'scripts\check_bundle.py') --root $DistSrc --mode installer
+  if ($LASTEXITCODE -ne 0) { throw "check_bundle failed ($LASTEXITCODE)" }
   & $Iscc "/DDistSrc=$DistSrc" (Join-Path $root 'installer\thesisfolio.iss')
   if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
 }

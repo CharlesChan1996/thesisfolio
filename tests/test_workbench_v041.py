@@ -95,7 +95,7 @@ class WorkbenchV041Tests(unittest.TestCase):
         self.assertIn("checkRequest", server)
         self.assertIn("bad_origin", server)
         self.assertIn("bad_token", server)
-        self.assertTrue((ROOT / "启动研究工作台（试用）.cmd").exists())
+        self.assertTrue((ROOT / "启动量化工作台.cmd").exists())  # v0.4.9 单入口，试用 cmd 已收束
         self.assertTrue((ROOT / "scripts" / "launch_workbench.py").exists())
 
     def test_node_snapshot_unit_tests(self):

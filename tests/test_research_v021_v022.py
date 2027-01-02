@@ -164,7 +164,7 @@ def test_schema_v1_migrates_to_v3(tmp_path):
     con.commit(); con.close()
     s = ResearchStore(db, tmp_path / "research")
     try:
-        assert s.schema_version() == 3
+        assert s.schema_version() == 9
         cols = {r[1] for r in s.conn.execute("PRAGMA table_info(run)")}
         assert {"goal", "command", "config_path", "data_manifest", "data_fingerprint"} <= cols
         cols_d = {r[1] for r in s.conn.execute("PRAGMA table_info(decision)")}

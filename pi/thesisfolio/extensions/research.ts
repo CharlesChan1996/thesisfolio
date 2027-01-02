@@ -93,36 +93,26 @@ export default function research(pi: ExtensionAPI) {
   });
 
   pi.on("before_agent_start", async (event, ctx) => {
+    // 0.4.8-04：只注入简短索引（ID/标题/用户原话），正文按需用 research_query/
+    // research_records_search 取；不重复注入大段背景，不给固定结论选项。
     if (event.messageType !== "user" || !event.prompt || event.prompt.trim().length < 2) return;
     try {
       const raw = await runResearch(ctx, ["context", "--question", event.prompt.trim(), "--limit", "5"], 20000);
       const data = JSON.parse(raw);
       const parts: string[] = [];
-      if (data.summary) parts.push(data.summary);
+      const questions = Array.isArray(data.questions) ? data.questions : [];
+      for (const q of questions.slice(0, 3)) {
+        const j = (q.judgments || []).slice(-1)[0];
+        parts.push(`- 记录 ${q.id} ${q.question}${j ? `；用户原话：${j.text}` : ""}`);
+      }
       const theses = Array.isArray(data.theses) ? data.theses : [];
-      if (theses.length) {
-        parts.push("相关旧观点：");
-        for (const t of theses.slice(0, 5)) {
-          parts.push(`- ${t.id} ${t.title} [${t.status}] 置信度=${t.confidence ?? "-"} 证伪=${t.falsify_if}`);
-        }
-      }
-      const evid = Array.isArray(data.evidence) ? data.evidence : [];
-      if (evid.length) {
-        parts.push("相关证据/反证：");
-        for (const e of evid.slice(0, 5)) {
-          parts.push(`- [${e.stance}] ${e.id} ${e.title}`);
-        }
-      }
-      const events = Array.isArray(data.events) ? data.events : [];
-      if (events.length) {
-        parts.push("相关事件：" + events.slice(0, 5).map((e: any) => `${e.id} ${e.title} (${e.status})`).join("；"));
-      }
-      if (!theses.length && !evid.length && !events.length) return;
-      parts.push("请区分：继承 / 修订 / 推翻 / 新增，并引用旧观点 ID。");
+      for (const t of theses.slice(0, 3)) parts.push(`- 观点 ${t.id} ${t.title} [${t.status}]`);
+      if (!parts.length) return;
+      parts.push("需要原件/区间时再按 ID 检索；区分用户原话、模型推断与原始事实。");
       return {
         message: {
           customType: "thesisfolio-research",
-          content: "【thesisfolio 研究记忆上下文】\n" + parts.join("\n"),
+          content: "【thesisfolio 已保存研究记录（索引）】\n" + parts.join("\n"),
           display: true,
         },
       };
@@ -288,7 +278,7 @@ export default function research(pi: ExtensionAPI) {
   pi.registerTool({
     name: "research_prediction_add",
     label: "添加预测",
-    description: "Add a settleable prediction for a thesis (baseline, direction, target range, expiry, settlement rule).",
+    description: "Freeze a settleable prediction (baseline, direction, probability, target range, expiry, settlement rule). Only predictions the user explicitly asks to record count as user predictions (submitted_by_user=true with the user's own statement); model speculation is recorded as origin=model and excluded from trusted stats/calibration.",
     parameters: Type.Object({
       thesis_id: Type.Optional(Type.String()),
       symbol: Type.String(),
@@ -300,15 +290,20 @@ export default function research(pi: ExtensionAPI) {
       baseline_price: Type.Optional(Type.Number()),
       baseline_at: Type.Optional(Type.String()),
       settlement_rule: Type.Optional(Type.String()),
+      statement: Type.Optional(Type.String({ description: "判断原话（用户明确提交时填用户原话）" })),
+      probability: Type.Optional(Type.Number({ description: "方向事件明确概率 0-1（校准用）" })),
+      submitted_by_user: Type.Optional(Type.Boolean({ description: "仅用户明确要求记录该可检验判断时为 true" })),
     }),
     async execute(_id, params, _s, _u, ctx) {
       const args = ["prediction_add", "--symbol", params.symbol,
-        "--direction", params.direction, "--expiry", params.expiry];
+        "--direction", params.direction, "--expiry", params.expiry,
+        "--origin", params.submitted_by_user ? "user" : "model"];
       if (params.thesis_id) args.push("--thesis", params.thesis_id);
       const map: [any, string][] = [
         [params.interval, "--interval"], [params.target_low, "--target-low"], [params.target_high, "--target-high"],
         [params.baseline_price, "--baseline-price"], [params.baseline_at, "--baseline-at"],
-        [params.settlement_rule, "--settlement-rule"],
+        [params.settlement_rule, "--settlement-rule"], [params.statement, "--statement"],
+        [params.probability, "--probability"],
       ];
       for (const [v, flag] of map) if (v !== undefined && v !== null && v !== "") args.push(flag, String(v));
       return { content: [{ type: "text", text: await runResearch(ctx, args) }] };
@@ -483,7 +478,7 @@ export default function research(pi: ExtensionAPI) {
   pi.registerTool({
     name: "research_stats",
     label: "原始统计",
-    description: "Return trusted prediction/outcome statistics (hit rate/groups count verified outcomes only; manual and legacy_unknown outcomes are listed separately in pending_review). No fixed thresholds or templates; model interprets.",
+    description: "Return explainable prediction statistics: only user-submitted, verified predictions count; samples carry statement/probability/frozen groups/provenance, excluded lists every skipped sample with its reason, calibration covers explicit-probability decidable samples only, and small samples return raw records with limitations instead of an affirmative conclusion. Review suggestions require user adoption before they enter the user's judgments.",
     parameters: Type.Object({}),
     async execute(_id, _p, _s, _u, ctx) {
       return { content: [{ type: "text", text: await runResearch(ctx, ["stats"]) }] };
@@ -493,13 +488,58 @@ export default function research(pi: ExtensionAPI) {
   pi.registerTool({
     name: "research_record",
     label: "统一记录",
-    description: "Universal write primitive record(kind, payload). kind: observation/event/event_update/thesis/thesis_revise/evidence/prediction/decision/run/experiment/experiment_update/outcome/opportunity/link/monitor. Per-kind schema validation is enforced in Python; record(outcome) is always manual/unverified and cannot mark an outcome verified; old tools stay compatible.",
+    description: "Universal write primitive record(kind, payload). kind: observation/event/event_update/thesis/thesis_revise/evidence/prediction/decision/run/experiment/experiment_update/outcome/opportunity/link/monitor/question/judgment. Per-kind schema validation is enforced in Python; record(outcome) is always manual/unverified and cannot mark an outcome verified; old tools stay compatible.",
     parameters: Type.Object({
       kind: Type.String(),
       payload: Type.String({ description: "JSON object string for the kind" }),
     }),
     async execute(_id, params, _s, _u, ctx) {
       return { content: [{ type: "text", text: await runResearch(ctx, ["record", "--kind", params.kind, "--payload", params.payload]) }] };
+    },
+  });
+
+  pi.registerTool({
+    name: "research_judgment_save",
+    label: "记下判断",
+    description: "Save the user's exact judgment wording (记下这句话) under a research question, appending a new version. No form, falsify_if or prediction required. Only when the user asks to record it.",
+    parameters: Type.Object({
+      text: Type.String({ description: "用户判断原话" }),
+      question_id: Type.Optional(Type.String({ description: "已有研究问题 ID（Q-…），没有则新建问题" })),
+      question: Type.Optional(Type.String()),
+      symbol: Type.Optional(Type.String()),
+      topic: Type.Optional(Type.String()),
+    }),
+    async execute(_id, params, _s, _u, ctx) {
+      const args = ["judgment_save", "--text", params.text];
+      if (params.question_id) args.push("--question-id", params.question_id);
+      if (params.question) args.push("--question", params.question);
+      if (params.symbol) args.push("--symbol", params.symbol);
+      if (params.topic) args.push("--topic", params.topic);
+      return { content: [{ type: "text", text: await runResearch(ctx, args) }] };
+    },
+  });
+
+  pi.registerTool({
+    name: "research_records_search",
+    label: "查找研究记录",
+    description: "Find saved research records by keyword/symbol/topic/date and reopen the original wording, frozen citations and price range. Use after switching session or model; private attachments are not auto-attached.",
+    parameters: Type.Object({
+      keyword: Type.Optional(Type.String()),
+      symbol: Type.Optional(Type.String()),
+      topic: Type.Optional(Type.String()),
+      start: Type.Optional(Type.String()),
+      end: Type.Optional(Type.String()),
+      limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50 })),
+    }),
+    async execute(_id, params, _s, _u, ctx) {
+      const args = ["records_search"];
+      if (params.keyword) args.push("--keyword", params.keyword);
+      if (params.symbol) args.push("--symbol", params.symbol);
+      if (params.topic) args.push("--topic", params.topic);
+      if (params.start) args.push("--start", params.start);
+      if (params.end) args.push("--end", params.end);
+      if (params.limit) args.push("--limit", String(params.limit));
+      return { content: [{ type: "text", text: await runResearch(ctx, args) }] };
     },
   });
 

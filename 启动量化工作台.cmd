@@ -4,5 +4,5 @@ cd /d "%~dp0"
 set "PYTHONUTF8=1"
 set "PY=%~dp0python\python.exe"
 if not exist "%PY%" set "PY=python"
-"%PY%" -X utf8 scripts\launch_web.py
+"%PY%" -X utf8 scripts\launch_default.py %*
 if errorlevel 1 pause

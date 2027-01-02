@@ -401,7 +401,7 @@ def record_indicator(store, *, indicator: str, subject: str, period: str,
                      value: float, unit: str, published_at: str,
                      revision: str, source: str, url: str = "",
                      convert_to: str = "", convert_factor: float | None = None,
-                     conversion_basis: str = "") -> dict:
+                     conversion_basis: str = "", first_seen_at: str = "") -> dict:
     if revision not in REVISIONS:
         raise ValueError(f"修订类型须为 {REVISIONS}，实际 {revision!r}")
     if not indicator.strip() or not period.strip():
@@ -426,7 +426,7 @@ def record_indicator(store, *, indicator: str, subject: str, period: str,
                    f"{shown_value} {shown_unit}（{REVISION_LABELS[revision]}，"
                    f"原始 {value} {unit}）",
         "source": source, "url": url, "published_at": published_at,
-        "first_seen_at": published_at, "metadata": meta})
+        "first_seen_at": first_seen_at or published_at, "metadata": meta})
     obs = rec.get("observation") or rec
     return {"id": obs.get("id"), **meta, "published_at": published_at,
             "source": source}
@@ -434,7 +434,8 @@ def record_indicator(store, *, indicator: str, subject: str, period: str,
 
 def query_indicator(store, indicator: str, *, subject: str = "",
                     period: str = "", published_before: str = "",
-                    version: int | None = None) -> list[dict]:
+                    version: int | None = None, as_of: str = "") -> list[dict]:
+    # 0.5.0-03 统一截止：as_of 同时要求已公开且本机已收到。
     rows = store.conn.execute(
         "SELECT * FROM observation WHERE kind='indicator' "
         "ORDER BY published_at, created_at").fetchall()
@@ -448,6 +449,9 @@ def query_indicator(store, indicator: str, *, subject: str = "",
         if period and meta.get("period") != period:
             continue
         if published_before and str(r["published_at"] or "") > published_before:
+            continue
+        if as_of and (str(r["published_at"] or "9999") > as_of
+                      or str(r["first_seen_at"] or "9999") > as_of):
             continue
         if version is not None and meta.get("version") != version:
             continue

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { sha1, truncate, parseJsonl, readSessionHeader, pidAlive, sumChildren, ensureDir } from './util.mjs';
@@ -789,13 +789,183 @@ export class PiRuntime {
     const sym = String(symbol || '').trim();
     if (!/^[A-Za-z0-9:._-]{1,24}$/.test(sym)) throw new WorkbenchError(400, 'bad_symbol', '标的不合法');
     const iv = String(interval || 'd').trim();
-    if (!/^(d|1m|5m|15m|30m|60m)$/.test(iv)) throw new WorkbenchError(400, 'bad_interval', '周期不合法');
+    if (!/^(d|w|m|1m|5m|15m|30m|60m)$/.test(iv)) throw new WorkbenchError(400, 'bad_interval', '周期不合法');
     const lim = Math.max(1, Math.min(2000, Number(limit) || 400));
     const key = `${sym.toUpperCase()}|${iv}|${lim}`;
     const cached = this._klineCache.get(key);
     if (cached && Date.now() - cached.ts < 4000) return cached.data;
     const data = await this._runDataHelper(['kline', sym, '--interval', iv, '--limit', String(lim)]);
     this._klineCache.set(key, { ts: Date.now(), data });
+    return data;
+  }
+
+  async compare(primary, secondary, interval = 'd', limit = 400, mode = 'normalized', baseDate = '') {
+    const sym = (v) => {
+      const t = String(v || '').trim();
+      if (!/^[A-Za-z0-9:._-]{1,24}$/.test(t)) throw new WorkbenchError(400, 'bad_symbol', '标的不合法');
+      return t;
+    };
+    const iv = String(interval || 'd').trim();
+    if (!/^(d|w|m|1m|5m|15m|30m|60m)$/.test(iv)) throw new WorkbenchError(400, 'bad_interval', '周期不合法');
+    const md = ['normalized', 'difference'].includes(String(mode)) ? String(mode) : null;
+    if (!md) throw new WorkbenchError(400, 'bad_mode', '对照方式不合法');
+    const lim = Math.max(1, Math.min(2000, Number(limit) || 400));
+    const args = ['compare', sym(primary), sym(secondary), '--interval', iv,
+      '--limit', String(lim), '--mode', md];
+    const base = String(baseDate || '').trim();
+    if (base) {
+      if (!/^\d{4}-\d{2}-\d{2}([ ]\d{2}:\d{2})?$/.test(base)) {
+        throw new WorkbenchError(400, 'bad_base_date', '基期不合法');
+      }
+      args.push('--base-date', base);
+    }
+    return this._runDataHelper(args);
+  }
+
+  async instruments(query) {
+    const q = String(query || '').trim().slice(0, 40);
+    if (!q) return { instruments: [] };
+    return this._runDataHelper(['instruments', '--query', q]);
+  }
+
+  async watchlist(action, symbol, direction) {
+    const act = String(action || '').trim();
+    if (!['add', 'remove', 'move', 'list'].includes(act)) throw new WorkbenchError(400, 'bad_watchlist_action', '自选操作不合法');
+    const sym = String(symbol || '').trim();
+    if (act !== 'list' && !/^[A-Za-z0-9:._-]{1,24}$/.test(sym)) throw new WorkbenchError(400, 'bad_symbol', '标的不合法');
+    const args = ['watchlist', act];
+    if (sym) args.push(sym);
+    if (act === 'move') args.push('--direction', String(direction > 0 ? 1 : -1));
+    const data = await this._runDataHelper(args);
+    this._workspaceCache = { ts: 0, data: null };
+    return data;
+  }
+
+  async newsRefresh(source) {
+    const src = ['all', 'cls', 'eia'].includes(String(source || 'all')) ? String(source || 'all') : null;
+    if (!src) throw new WorkbenchError(400, 'bad_news_source', '新闻来源不合法');
+    const data = await this._runDataHelper(['news-refresh', '--source', src], 60000);
+    this._workspaceCache = { ts: 0, data: null };
+    return data;
+  }
+
+  async newsFollow(action, target) {
+    const act = String(action || '').trim();
+    if (!['follow', 'unfollow', 'list'].includes(act)) throw new WorkbenchError(400, 'bad_news_follow', '关注操作不合法');
+    const tgt = String(target || '').trim();
+    if (act !== 'list' && !/^[A-Za-z0-9:._-]{1,32}$/.test(tgt)) throw new WorkbenchError(400, 'bad_material', '材料 ID 不合法');
+    const args = ['news-follow', act];
+    if (tgt) args.push(tgt);
+    const data = await this._runDataHelper(args);
+    this._workspaceCache = { ts: 0, data: null };
+    return data;
+  }
+
+  async newsUnmerge(id) {
+    const mid = String(id || '').trim();
+    if (!/^[A-Za-z0-9:._-]{1,32}$/.test(mid)) throw new WorkbenchError(400, 'bad_material', '材料 ID 不合法');
+    const data = await this._runDataHelper(['news-unmerge', mid]);
+    this._workspaceCache = { ts: 0, data: null };
+    return data;
+  }
+
+  async sourceOp(payload) {
+    // 0.4.7 个人来源：payload 经 stdin 传给 workbench_data.py source-op，
+    // 文件正文不进命令行；只允许已知 action。
+    const action = String(payload?.action || 'preview');
+    if (!['preview', 'register', 'undo', 'refetch', 'disable', 'restore'].includes(action)) {
+      throw new WorkbenchError(400, 'bad_source_action', '来源操作不合法');
+    }
+    const env = {
+      ...process.env,
+      THESISFOLIO_DATA_DIR: this.dataDir,
+      THESISFOLIO_RESEARCH_DIR: this.researchDir,
+      PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8',
+    };
+    const data = await new Promise((resolve, reject) => {
+      const child = spawn(this.python,
+        ['-X', 'utf8', path.join(this.root, 'scripts', 'workbench_data.py'), 'source-op'],
+        { cwd: this.root, env, windowsHide: true });
+      let out = '', err = '';
+      const timer = setTimeout(() => { child.kill(); reject(new Error('来源试取超时')); }, 60000);
+      child.stdout.on('data', (d) => { out += d; });
+      child.stderr.on('data', (d) => { err += d; });
+      child.on('error', (e) => { clearTimeout(timer); reject(e); });
+      child.on('close', () => {
+        clearTimeout(timer);
+        try { resolve(JSON.parse(out || '{}')); }
+        catch { reject(new Error(err || out || '来源接口无输出')); }
+      });
+      child.stdin.end(JSON.stringify(payload || {}));
+    });
+    if (data && data.error) throw new WorkbenchError(500, 'source_op_failed', data.error);
+    this._workspaceCache = { ts: 0, data: null };
+    return data;
+  }
+
+  async _runStdinHelper(command, payload, timeoutMs = 30000) {
+    const env = {
+      ...process.env,
+      THESISFOLIO_DATA_DIR: this.dataDir,
+      THESISFOLIO_RESEARCH_DIR: this.researchDir,
+      PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8',
+    };
+    const data = await new Promise((resolve, reject) => {
+      const child = spawn(this.python,
+        ['-X', 'utf8', path.join(this.root, 'scripts', 'workbench_data.py'), command],
+        { cwd: this.root, env, windowsHide: true });
+      let out = '', err = '';
+      const timer = setTimeout(() => { child.kill(); reject(new Error('本地接口超时')); }, timeoutMs);
+      child.stdout.on('data', (d) => { out += d; });
+      child.stderr.on('data', (d) => { err += d; });
+      child.on('error', (e) => { clearTimeout(timer); reject(e); });
+      child.on('close', () => {
+        clearTimeout(timer);
+        try { resolve(JSON.parse(out || '{}')); }
+        catch { reject(new Error(err || out || '本地接口无输出')); }
+      });
+      child.stdin.end(JSON.stringify(payload || {}));
+    });
+    if (data && data.error) throw new WorkbenchError(500, 'data_helper_failed', data.error);
+    return data;
+  }
+
+  async researchOp(payload) {
+    // 0.4.8 研究记录：冻结引用/保存判断/查找/导出，只允许已知 action。
+    const action = String(payload?.action || 'search');
+    if (!['freeze', 'complete', 'save_judgment', 'search', 'open', 'export',
+          'recall', 'timing', 'clear_conversation'].includes(action)) {
+      throw new WorkbenchError(400, 'bad_research_action', '研究记录操作不合法');
+    }
+    const data = await this._runStdinHelper('research-op', payload);
+    this._workspaceCache = { ts: 0, data: null };
+    return data;
+  }
+
+  async trackingOp(payload) {
+    // 0.5.0 持续追踪：手动检查同一个问题，只允许已知 action。
+    const action = String(payload?.action || 'list');
+    if (!['create', 'list', 'detail', 'check', 'pause', 'resume', 'end',
+          'add_object', 'remove_object', 'add_source', 'remove_source',
+          'mark_read', 'save_judgment', 'stance', 'model_draft', 'compare',
+          'unlink', 'resolve', 'legacy_list', 'legacy_enable', 'search',
+          'chart', 'summary', 'context', 'export',
+          'schedule_list', 'schedule_set', 'schedule_pause',
+          'schedule_resume', 'schedule_remove', 'pause_all', 'resume_all',
+          'run_due', 'source_disable', 'source_enable',
+          'maintenance',
+          'alerts_home', 'alert_list', 'alert_read', 'alert_snooze',
+          'alert_mute', 'alert_unlink', 'rule_create', 'rule_list',
+          'rule_disable', 'alert_settings', 'alert_feedback',
+          'alert_evaluate',
+          'history_start', 'history_detail', 'history_reveal',
+          'history_exclude', 'history_add', 'history_search',
+          'history_summary', 'history_export',
+          'history_toggle'].includes(action)) {
+      throw new WorkbenchError(400, 'bad_tracking_action', '追踪操作不合法');
+    }
+    const data = await this._runStdinHelper('tracking-op', payload, 60000);
+    this._workspaceCache = { ts: 0, data: null };
     return data;
   }
 
@@ -821,6 +991,8 @@ export class PiRuntime {
         if (r.period) lines.push(`周期：${r.period}`);
         if (r.visible_range) lines.push(`可见区间：${r.visible_range}`);
         if (r.unit) lines.push(`单位：${r.unit || '未标注'}`);
+        if (r.timezone) lines.push(`时区：${r.timezone}`);
+        if (r.data_version !== undefined && r.data_version !== null) lines.push(`数据版本：v${r.data_version}`);
         if (r.adjust !== undefined) lines.push(`复权口径：${r.adjust || '不复权'}`);
         if (r.url) lines.push(`链接：${r.url}`);
         if (r.raw_path) lines.push(`原件位置：${r.raw_path}`);
@@ -859,9 +1031,10 @@ export class PiRuntime {
         if (!entry || !entry.ok) throw (entry?.error || new WorkbenchError(500, 'data_helper_failed', '图表引用读取失败'));
         const data = entry.data;
         if (!data.bars || !data.bars.length) throw new WorkbenchError(400, 'reference_no_data', `图表引用没有本地数据：${symbol} ${interval}`);
+        if (data.interval !== interval) throw new WorkbenchError(400, 'reference_interval_mismatch', `图表引用周期不一致：引用 ${interval}，读取到 ${data.interval}`);
         let bars = data.bars;
-        if (r.start) bars = bars.filter((b) => b.date >= String(r.start));
-        if (r.end) bars = bars.filter((b) => b.date <= String(r.end));
+        if (r.start) bars = bars.filter((b) => (b.time || b.date) >= String(r.start).slice(0, 16));
+        if (r.end) bars = bars.filter((b) => (b.time || b.date) <= String(r.end).slice(0, 16) || b.date <= String(r.end).slice(0, 10));
         if (!bars.length) throw new WorkbenchError(400, 'reference_empty_range', `图表引用区间没有数据：${symbol}`);
         const first = bars[0], last = bars[bars.length - 1];
         const hi = Math.max(...bars.map((b) => b.high));
@@ -871,7 +1044,9 @@ export class PiRuntime {
           `周期：${data.interval_label || interval}；可见区间：${first.date} ~ ${last.date}（${bars.length} 根）`,
           `最新：${last.date} 收盘 ${last.close}（来源 ${data.source_label || data.source || '未知'}；复权口径 ${data.adjust || '不复权'}）`,
           `区间高/低：${hi} / ${lo}`,
-          `单位：${data.unit || '未标注'}`,
+          `单位：${data.unit || '未标注'}；时区：${data.timezone || 'Asia/Shanghai'}；数据版本：${data.data_version ?? '未知'}${data.derived_from ? `；由本地${data.derived_from}聚合` : ''}`,
+          ...(r.data_version !== undefined && r.data_version !== null && data.data_version !== r.data_version
+            ? [`注意：引用时数据版本 v${r.data_version} 与当前 v${data.data_version} 不同，当时快照：${JSON.stringify(r.snapshot || {})}`] : []),
         ].join('\n');
         resolved.push({
           kind: 'chart', id: `chart:${data.symbol}:${interval}`, title: `${data.name} ${data.symbol} · ${data.interval_label || interval}`,
@@ -879,6 +1054,8 @@ export class PiRuntime {
           first_seen_at: data.updated_at || '', content, period: data.interval_label || interval,
           visible_range: `${first.date} ~ ${last.date}`, unit: data.unit || '未标注', adjust: data.adjust || '',
           url: '', raw_path: '', symbol: data.symbol, interval, _bars: bars,
+          timezone: data.timezone || 'Asia/Shanghai', data_version: data.data_version ?? null,
+          snapshot: r.snapshot || null,
         });
         continue;
       }
@@ -967,11 +1144,34 @@ export class PiRuntime {
     }
     let promptText;
     let resolvedRefs = [];
+    let questionId = null;
     try {
       resolvedRefs = await this._resolveRefs(refs, cleanImages);
       promptText = this._buildPrompt(rawText, resolvedRefs);
+      // 0.4.8-02：冻结本次提问实际使用的引用；冻结失败如实提示，不冒报已保存。
+      try {
+        const frozen = await this.researchOp({
+          action: 'freeze', question: rawText,
+          session_ref: this.active?.session?.sessionId || this.active?.key || '',
+          model: modelInfo ? `${modelInfo.provider || ''}/${modelInfo.id || ''}` : '',
+          citations: resolvedRefs.map((r) => ({
+            kind: r.kind, id: r.id, title: r.title, source: r.source,
+            published_at: r.published_at, first_seen_at: r.first_seen_at,
+            url: r.url, raw_path: r.raw_path, content: r.content,
+            symbol: r.symbol, interval: r.interval, period: r.period,
+            visible_range: r.visible_range, unit: r.unit, adjust: r.adjust,
+            timezone: r.timezone, data_version: r.data_version,
+            snapshot: r.snapshot || undefined,
+            private: r.kind === 'attachment',
+          })),
+        });
+        questionId = frozen?.question?.id || null;
+        rec.questionId = questionId;
+      } catch (e) {
+        this.emit('notice', { level: 'warning', message: `引用冻结失败（回答仍继续，未保存为研究记录）：${e.message}` });
+      }
       this.emit('user_submitted', {
-        clientRequestId: rid, text: rawText, references: resolvedRefs.map((r) => ({
+        clientRequestId: rid, text: rawText, questionId, references: resolvedRefs.map((r) => ({
           id: r.id, kind: r.kind, type: r.material_type || r.kind, title: r.title, source: r.source,
           published_at: r.published_at, first_seen_at: r.first_seen_at, raw_path: r.raw_path || '',
           period: r.period || '', visible_range: r.visible_range || '', symbol: r.symbol || '', interval: r.interval || '',
@@ -982,38 +1182,54 @@ export class PiRuntime {
       throw e;
     }
 
+    const completeRecord = async (status, answer = '') => {
+      if (!questionId) return;
+      try {
+        await this.researchOp({ action: 'complete', id: questionId, status, answer,
+          model: modelInfo ? `${modelInfo.provider || ''}/${modelInfo.id || ''}` : '' });
+      } catch (e) {
+        this.emit('notice', { level: 'warning', message: `研究记录收尾失败：${e.message}` });
+      }
+    };
     Promise.resolve()
       .then(() => session.prompt(promptText, cleanImages.length ? { images: cleanImages } : undefined))
-      .then(() => {
+      .then(async () => {
         const lastAssistant = [...session.messages].reverse().find((m) => m.role === 'assistant');
         const aborted = rec.status === 'aborted' || lastAssistant?.stopReason === 'aborted';
         if (aborted) {
           rec.status = 'aborted';
           rec.finishedAt = new Date().toISOString();
-          this.emit('run_end', { clientRequestId: rid, status: 'aborted' });
+          await completeRecord('cancelled');  // 取消不产生已完成结论
+          this.emit('run_end', { clientRequestId: rid, status: 'aborted', questionId });
           return;
         }
         if (lastAssistant && (lastAssistant.stopReason === 'error' || lastAssistant.errorMessage)) {
           rec.status = 'failed';
           rec.error = lastAssistant.errorMessage || '模型返回错误';
           rec.finishedAt = new Date().toISOString();
-          this.emit('run_error', { clientRequestId: rid, status: 'failed', message: rec.error });
+          await completeRecord('failed');  // 失败保留输入与证据，不产生结论
+          this.emit('run_error', { clientRequestId: rid, status: 'failed', message: rec.error, questionId });
           return;
         }
+        const answerText = (lastAssistant?.content || [])
+          .filter((part) => part.type === 'text').map((part) => part.text).join('\n').trim();
+        await completeRecord(answerText ? 'completed' : 'empty', answerText);
         rec.status = 'done';
         rec.finishedAt = new Date().toISOString();
-        this.emit('run_end', { clientRequestId: rid, status: 'done' });
+        this.emit('run_end', { clientRequestId: rid, status: 'done', questionId });
       })
-      .catch((err) => {
+      .catch(async (err) => {
         if (rec.status === 'aborted') {
           rec.finishedAt = new Date().toISOString();
-          this.emit('run_end', { clientRequestId: rid, status: 'aborted' });
+          await completeRecord('cancelled');
+          this.emit('run_end', { clientRequestId: rid, status: 'aborted', questionId });
           return;
         }
         rec.status = 'failed';
         rec.error = err?.message || String(err);
         rec.finishedAt = new Date().toISOString();
-        this.emit('run_error', { clientRequestId: rid, status: rec.status, message: rec.error });
+        await completeRecord('failed');
+        this.emit('run_error', { clientRequestId: rid, status: rec.status, message: rec.error, questionId });
       });
     return { accepted: true, duplicate: false, clientRequestId: rid, status: 'running' };
   }
